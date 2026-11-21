@@ -72,6 +72,8 @@ To open a project at start, add `"--project", "/path/to/MyProject.loopstudio"` t
 | `audio_notes` | reads | The notes in an audio clip's file (also the notes of a chord): key, name, pitch with cents, start and end in seconds, peak level, and the note's change. |
 | `audio_notes_edit` | changes | Changes notes by key (pitch, shift, stretch, gainDb, muted), `tune` to the nearest semitone, `reset`. Renders a new file from the original and switches the clip in one undo step. |
 | `send_set`, `tempo_set`, `loop_set` | changes | Sends, the tempo at the start, the loop region. |
+| `render_bounce` | writes | The master mix to a 24-bit WAV file. Returns length, peak, RMS, an RMS curve per second, the loudness after EBU R128 (`lufs` integrated, `lra` loudness range, `truePeakDb`) and warnings. |
+| `render_variants` | writes | The project at several tempi (default: `tempi` from `meditation.json` in the project folder, else 40, 45, 50, 55): one MP3 per tempo, `<name>-<bpm>_bpm.mp3`, normalized to `targetLUFS` (-16) with a true-peak limiter at `ceilingDb` (-1 dBTP), and `<name>.manifest.json`. Works on a copy; the open project does not change. MP3 needs `lame`; `mp3: false` writes WAV only. |
 
 Every named tool and patch tool returns a **receipt**: the command, the revision before and after, and the touched values read back from the project after the change ("Drums › Delay › Feedback: 0.40 to 0.55"). The receipt is the proof; the arguments are not. `command_apply` returns only `applied` and the new `revision`, so read the result back with `track_get` or `project_info`. A name that matches several things is an error that lists them, so ask instead of guessing.
 
@@ -100,3 +102,20 @@ project_save
 - Only absolute paths ending in `.loopstudio` are accepted.
 - Positions are in ticks: 960 per quarter note, 3840 per 4/4 bar.
 - The server handles one request at a time.
+
+## Tempo variants and the manifest
+
+`render_variants` (and `loopstudio render-variants <project> --out <folder>`) renders the piece once per
+tempo. Every version has the same beats: only the tempo map changes, so MIDI and synths follow it and no
+audio is stretched. The render ends at the last note-off; `tailSeconds` adds the same seconds to every
+version. Each version gets one static gain to `targetLUFS`, then an offline look-ahead limiter (5 ms,
+soft knee, slow release) keeps the true peak at or under `ceilingDb`. `normalize: false` keeps the
+rendered level. lame encodes VBR with `-V mp3Quality` (default 1, about 200 kbps) and an ID3v2 tag
+(title, artist, comment); the sample rate stays the project's rate.
+
+`<name>.manifest.json` holds: `schemaVersion` (1), `name`, `created` (ISO 8601), `projectName`,
+`sampleRate`, `beats`, `tempi`, `recipe` (the object from `meditation.json`, when it exists), `mastering`
+(`normalize`, `targetLUFS`, `ceilingDb`, `tailSeconds`, `format`, `mp3Quality`, `encoder`), `warnings`, and
+`files`: per tempo `file`, `format`, `bpm`, `seconds`, `frames`, `lufs`, `lra`, `truePeakDb` (measured on the
+written file as it decodes), `gainDb`, `limiterMaxReductionDb`, `renderedLufs`, `renderedTruePeakDb`,
+`bytes`, `sha256`, and `wav` (`file`, `bytes`, `sha256`) when `wav: true` keeps a WAV beside the MP3.

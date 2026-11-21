@@ -205,6 +205,7 @@ public enum StandardTools {
             description: """
             Render the master mix offline to a 24-bit WAV file. The result is the same as live playback would sound. \
             Returns length, peak and RMS in dB, a loudness curve (RMS per second) and any warnings, so the result can be checked without listening. \
+            Also the loudness after EBU R128: lufs (integrated, LUFS), lra (loudness range, LU) and truePeakDb (dBTP, oversampled 4 times). \
             Tracks sent straight to a hardware port are not in the master mix.
             """,
             inputSchema: Schema.object([
@@ -259,6 +260,8 @@ public enum StandardTools {
             for (id, reason) in loaded.failed.sorted(by: { $0.key.description < $1.key.description }) {
                 warnings.append("asset \(id): \(reason)")
             }
+            let loudness = Loudness.measure(audio)
+            func round2(_ x: Double) -> Double { (x * 100).rounded() / 100 }
             return .object([
                 "path": .string(out.path),
                 "seconds": .number((Double(audio.frames) / audio.sampleRate * 1000).rounded() / 1000),
@@ -267,6 +270,9 @@ public enum StandardTools {
                 "peakDb": .number(dBFS(audio.peak)),
                 "rmsDb": .number(dBFS(audio.rms)),
                 "clipping": .bool(audio.peak > 1),
+                "lufs": .number(round2(loudness.integrated)),
+                "lra": .number(round2(loudness.range)),
+                "truePeakDb": .number(round2(loudness.truePeakDb)),
                 "rmsDbPerSecond": .array(curve),
                 "warnings": .array(warnings.map { .string($0) }),
             ])

@@ -1,6 +1,6 @@
 ---
 name: loopstudio-make-music
-description: Build a piece of music in loopstudio through the MCP, from an empty project to a checked bounce. Tracks, built-in instruments, MIDI notes, samples, session clips with follow actions, effects and sends, the mix, and a render_bounce check of peak, clipping and silence. Use it when the person asks you to make, sketch or arrange a track, beat or loop.
+description: Build a piece of music in loopstudio through the MCP, from an empty project to a checked bounce. Tracks, built-in instruments, MIDI notes, samples, session clips with follow actions, effects and sends, the mix, a render_bounce check of peak, loudness, clipping and silence, and the export of tempo variants as MP3 files (render_variants). Use it when the person asks you to make, sketch or arrange a track, beat or loop.
 metadata:
   updated: 2026-11-21
 ---
@@ -86,6 +86,9 @@ empty list on a clip with notes is refused; remove the clip with `clip_remove` i
    older file; without it the tool refuses. Give `tailSeconds` (0 to 600) for a reverb tail.
 2. Read the result:
    - `clipping` must be false. `peakDb` above -1 is too hot: turn tracks down and render again.
+   - `lufs` is the integrated loudness after EBU R128, `lra` the loudness range in LU, and `truePeakDb`
+     the peak between the samples (dBTP). Streaming and app audio sits near -16 LUFS. You do not have to
+     reach it in the mix: `render_variants` normalizes at export. Keep `truePeakDb` under -1.
    - `rmsDbPerSecond` has one value per second. A value of -200 is digital silence, and a value
      below -90 is close to it. Silence where the person
      expects sound means a muted track, an empty clip, a session clip without a launch, or a track sent
@@ -98,7 +101,31 @@ empty list on a clip with notes is refused; remove the clip with `clip_remove` i
 A bounce of a long song takes time, and the server answers nothing else meanwhile. Render a few bars
 with `startTick` and `endTick` while you work. Render the whole song once at the end.
 
-## 7. Finish
+## 7. Export tempo variants
+
+Use this when the person needs one file per tempo, for example a meditation piece for an app that
+plays it at 40, 45, 50 or 55 BPM.
+
+1. Write the piece with MIDI and built-in instruments. Every version has the same beats: only the tempo
+   changes. An audio clip follows the tempo only with warp on.
+2. Call `render_variants` with an absolute `folder`. Optional: `tempi` (default: the `tempi` array of
+   `meditation.json` in the project folder, else 40, 45, 50, 55), `name` (default: the project name, made
+   lowercase with underscores), `tailSeconds` for the reverb after the last note, `targetLUFS` (default
+   -16), `ceilingDb` (default -1 dBTP), `mp3Quality` (lame -V, default 1), `wav: true` to keep a WAV
+   beside each MP3, `overwrite: true` to replace files. `normalize: false` keeps the rendered level.
+3. The tool works on a copy. The open project keeps its tempo.
+4. Read the result: one entry per file with `bpm`, `seconds`, `lufs`, `lra`, `truePeakDb`, `gainDb` and
+   `limiterMaxReductionDb`, measured on the written file. `lufs` must be near the target and
+   `truePeakDb` at or under the ceiling. A large `limiterMaxReductionDb` (more than 3 dB) means sharp
+   peaks: soften the attacks or turn the loudest part down, and export again. Report every warning.
+5. The folder also holds `<name>.manifest.json` with the same data, the recipe from `meditation.json`
+   and a checksum per file. The files are named `<name>-<bpm>_bpm.mp3`.
+6. MP3 needs the lame encoder. When the tool says "brew install lame", tell the person. `mp3: false`
+   writes WAV files only.
+
+The CLI does the same: `loopstudio render-variants <project.loopstudio> --out <folder>`.
+
+## 8. Finish
 
 - File mode: call `project_save`. Then tell the person to open the project in the app.
 - Live mode: the app autosaves. Call `transport` with `play` only when the person wants to hear it.

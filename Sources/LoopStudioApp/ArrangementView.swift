@@ -17,6 +17,8 @@ struct ArrangementView: View {
     @State private var pinch: (pixelsPerBar: Double, x: CGFloat, scroll: CGFloat)?
     @State private var rulerScroll = ScrollPosition(x: 0)
     @State private var rulerX: CGFloat = 0
+    /// The visible width of the timeline, for the zoom-out limit.
+    @State private var viewWidth: CGFloat = 1_000
 
     var body: some View {
         let tracks = model.arrangementTracks
@@ -30,7 +32,7 @@ struct ArrangementView: View {
             HStack(alignment: .top, spacing: 0) {
                         HStack {
                             Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(Theme.dim)
-                            Slider(value: Bindable(model).pixelsPerBar, in: 24...420).controlSize(.mini)
+                            Slider(value: Bindable(model).pixelsPerBar, in: minZoom...420).controlSize(.mini)
                             Button { model.perform(.snapNotes) } label: {
                                 Image(systemName: "grid").font(.system(size: 11))
                                     .foregroundStyle(model.snapNotes ? Theme.accent : Theme.dim)
@@ -132,7 +134,7 @@ struct ArrangementView: View {
                             .onChanged { g in
                                 if pinch == nil { pinch = (model.pixelsPerBar, g.startLocation.x, tracksX) }
                                 guard let p = pinch else { return }
-                                let zoom = min(4_000, max(24, p.pixelsPerBar * g.magnification))
+                                let zoom = min(4_000, max(minZoom, p.pixelsPerBar * g.magnification))
                                 model.pixelsPerBar = zoom
                                 let x = p.x * zoom / p.pixelsPerBar
                                 tracksScroll.scrollTo(x: max(0, x - (p.x - p.scroll)))
@@ -140,6 +142,9 @@ struct ArrangementView: View {
                             .onEnded { _ in pinch = nil })
                     }
                     .scrollPosition($tracksScroll)
+                    .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.width }) { _, w in
+                        if w > 0 { viewWidth = w }
+                    }
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, x in
                         tracksX = x
                         if abs(x - pinnedX) > 0.5 { pinnedScroll.scrollTo(x: x) }
@@ -190,11 +195,26 @@ struct ArrangementView: View {
         .background(Theme.background)
     }
 
-    private var totalBars: Int {
+    /// The end of the last clip, in bars.
+    private var clipBars: Double {
         var end: Int64 = 0
         for t in model.project.tracks { for c in t.clips { end = max(end, (c.start + c.length).rawValue) } }
-        let bars = Int(end / max(1, model.barTicks)) + 16
-        return max(48, bars)
+        return Double(end) / Double(max(1, model.barTicks))
+    }
+
+    /// The timeline runs on after the last clip: 16 bars, or an eighth of the piece when that is more, so the view
+    /// zoomed out all the way still has room on the right.
+    private var totalBars: Int {
+        let bars = clipBars
+        return max(48, Int(bars.rounded(.up)) + max(16, Int((bars / 8).rounded(.up))))
+    }
+
+    /// Zoomed out all the way, every clip fits into the view with about 8 % free space after the last one. A short
+    /// piece keeps the old limit of 24 points per bar.
+    private var minZoom: Double {
+        let bars = clipBars
+        guard bars > 0 else { return 24 }
+        return min(24, max(1, Double(viewWidth) / (bars * 1.08)))
     }
 }
 
@@ -316,7 +336,9 @@ private struct Ruler: View {
     var body: some View {
         Canvas { ctx, size in
             let ppb = model.pixelsPerBar
-            let every = ppb < 40 ? 4 : (ppb < 70 ? 2 : 1)
+            // A label every 1, 2, 4, 8 ... bars, at least 36 points apart, also zoomed out far on a long piece.
+            var every = 1
+            while Double(every) * ppb < 36, every < 1_024 { every *= 2 }
             for bar in 0..<bars where bar % every == 0 {
                 let x = CGFloat(Double(bar) * ppb)
                 ctx.fill(Path(CGRect(x: x, y: size.height - 10, width: 1, height: 10)), with: .color(Theme.dim))
@@ -417,6 +439,9 @@ private struct Lane: View {
                 let step = model.arrangementGrid
                 let stepPx = CGFloat(step) / CGFloat(model.barTicks) * ppb
                 let perBar = stepPx >= 5 ? Int(model.barTicks / step) : 0
+                // Zoomed out far, a bar line every 2, 4, 8 ... bars, at least 8 points apart.
+                var everyBars = 1
+                while Double(everyBars) * ppb < 8, everyBars < 1_024 { everyBars *= 2 }
                 var bar = 0
                 while CGFloat(Double(bar) * ppb) < size.width {
                     let x = CGFloat(Double(bar) * ppb)
@@ -426,7 +451,7 @@ private struct Lane: View {
                             ctx.fill(Path(CGRect(x: x + CGFloat(i) * stepPx, y: 0, width: 1, height: size.height)), with: .color(.white.opacity(0.04)))
                         }
                     }
-                    bar += 1
+                    bar += everyBars
                 }
             }
             ForEach(track.clips, id: \.id) { clip in

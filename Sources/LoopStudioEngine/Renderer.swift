@@ -23,6 +23,13 @@ public final class Renderer {
     /// The block being rendered: its first timeline frame, and whether the transport plays.
     private var blockStart: Int64 = 0
     private var blockPlaying = false
+    /// The frame after the last block that played. A playing block that does not start there is a jump.
+    private var blockEnd: Int64 = 0
+    /// Scratch for the chase at a start or a jump (see `chase`): what each key and controller has seen,
+    /// and the indices of the events to send, in time order. Made in `init`, so the audio thread never allocates.
+    private let chaseSeen: UnsafeMutablePointer<UInt8>
+    private let chaseList: UnsafeMutablePointer<Int>
+    static let chaseSlots = 2048 + 2048 + 3 * 16
     /// The arrangement loop of the block, in frames, and the same in beats for the plugins' transport state.
     /// The beats are worked out again only when the loop changes.
     private var blockLoop: Range<Int64>?
@@ -329,6 +336,10 @@ public final class Renderer {
         sessionHeld.initialize(repeating: 0, count: max(1, nodeCount) * 2048)
         liveHeld = .allocate(capacity: max(1, nodeCount) * 2048)
         liveHeld.initialize(repeating: 0, count: max(1, nodeCount) * 2048)
+        chaseSeen = .allocate(capacity: Self.chaseSlots)
+        chaseSeen.initialize(repeating: 0, count: Self.chaseSlots)
+        chaseList = .allocate(capacity: Self.chaseSlots)
+        chaseList.initialize(repeating: 0, count: Self.chaseSlots)
         masks = .allocate(capacity: 2 * max(1, nodeCount))
         masks.initialize(repeating: 0, count: 2 * max(1, nodeCount))
         portCount = plan.outputPorts.count
@@ -345,6 +356,8 @@ public final class Renderer {
         held.deallocate()
         sessionHeld.deallocate()
         liveHeld.deallocate()
+        chaseSeen.deallocate()
+        chaseList.deallocate()
         masks.deallocate()
         portBuffers.deallocate()
         scratchIn.deallocate(); scratchOut.deallocate(); inPointers.deallocate(); outPointers.deallocate()
@@ -489,6 +502,8 @@ public final class Renderer {
     /// now, so deleting or moving a playing clip cannot leave a note hanging. A live note on hardware stays
     /// held as long as its track keeps the destination: the player releases it.
     func takeOverNotes(from old: Renderer, at frame: Int64, sessionFrame: Int64 = 0) {
+        // A plan swap while playing is no jump: the held notes carry over below, so no chase follows.
+        blockPlaying = old.blockPlaying; blockEnd = old.blockEnd; blockStart = old.blockStart
         for i in 0..<old.nodeCount {
             let unit = old.noteSink(i), hw = old.nodes[i].midiOut, fx = old.midiEffects[i]
             guard unit != nil || hw != nil || fx != nil else { continue }
@@ -638,6 +653,65 @@ public final class Renderer {
         }
     }
 
+    /// The chase, as in Live: playback that starts after a program change, a controller or a long note would miss
+    /// them, so a synth that picks its sound by program change stays on the wrong sound and a held drone stays silent.
+    /// At a start or a jump this sends, at the top of the block, the last value of each controller, program, channel
+    /// pressure and pitch bend before `before`, in their original order (bank select stays before its program change),
+    /// and a note-on for each key whose last message before `before` is a note-on. Realtime safe: one walk back over
+    /// the events before the start, with the scratch from `init`.
+    private func chase(_ unit: (any MIDIReceiver)?, _ fx: MIDIFanout?, _ out: MIDIOutQueue?, _ target: MIDIOutTarget?, _ events: [MIDIEvent],
+                       before: Int64, sessionShift: Int64, held: UnsafeMutablePointer<UInt8>) {
+        let count = Self.chaseEvents(events, before: before, seen: chaseSeen, list: chaseList)
+        // Back to time order. A held key that this renderer already counts (a take-over) is not struck again.
+        var n = count - 1
+        while n >= 0 {
+            let e = events[chaseList[n]]
+            n -= 1
+            if e.status & 0xF0 == 0x90 {
+                let key = Int(e.status & 0x0F) << 7 | Int(e.data1 & 127)
+                if held[key] > 0 { continue }
+                held[key] &+= 1
+            }
+            unit?.sendMIDI(e.status, e.data1, e.data2, sampleOffset: 0)
+            fx?.sendMIDI(e.status, e.data1, e.data2, sampleOffset: 0)
+            if let out, let target { out.push(target, frame: before + sessionShift, e.status, e.data1, e.data2) }
+        }
+    }
+
+    /// Picks the events of the chase: `list` gets their indices, newest first; returns how many. `seen` and `list`
+    /// hold `chaseSlots` entries. A key counts only when its last message before `before` is a note-on.
+    static func chaseEvents(_ events: [MIDIEvent], before: Int64, seen: UnsafeMutablePointer<UInt8>,
+                            list: UnsafeMutablePointer<Int>) -> Int {
+        var lo = 0, hi = events.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if events[mid].frame < before { lo = mid + 1 } else { hi = mid }
+        }
+        guard lo > 0 else { return 0 }
+        seen.update(repeating: 0, count: chaseSlots)
+        var count = 0
+        var k = lo - 1
+        while k >= 0, count < chaseSlots {
+            let e = events[k]
+            let kind = e.status & 0xF0, channel = Int(e.status & 0x0F)
+            let slot: Int
+            switch kind {
+            case 0x80, 0x90: slot = channel << 7 | Int(e.data1 & 127)
+            case 0xB0: slot = 2048 + (channel << 7 | Int(e.data1 & 127))
+            case 0xC0: slot = 4096 + channel
+            case 0xD0: slot = 4096 + 16 + channel
+            case 0xE0: slot = 4096 + 32 + channel
+            default: slot = -1
+            }
+            if slot >= 0, seen[slot] == 0 {
+                seen[slot] = 1
+                if kind == 0x90 ? e.data2 > 0 : kind != 0x80 { list[count] = k; count += 1 }
+            }
+            k -= 1
+        }
+        return count
+    }
+
     private func play(_ unit: AudioUnitEffect, into l: UnsafeMutablePointer<Float>, _ r: UnsafeMutablePointer<Float>, frames: Int) {
         setSong(unit)
         scratchIn.update(repeating: 0, count: 2 * maxBlock)
@@ -704,7 +778,10 @@ public final class Renderer {
             idleShift = idleFrame - startFrame
             idleFrame += Int64(frames)
         }
+        // The first playing block after a stop, a seek or a loop jump chases the MIDI before it (see `chase`).
+        let chasing = transport && (!blockPlaying || startFrame != blockEnd)
         blockStart = startFrame; blockPlaying = transport
+        if transport { blockEnd = startFrame + Int64(frames) }
         buffers.update(repeating: 0, count: nodeCount * 2 * maxBlock)
         if portCount > 0 { portBuffers.update(repeating: 0, count: portCount * 2 * maxBlock) }
         // The sound card input sounds with or without the transport, like a live instrument.
@@ -744,6 +821,7 @@ public final class Renderer {
             let sink = noteSink(i), fx = midiEffects[i]
             if transport, sink != nil || out != nil || fx != nil {
                 if arrangement > 0 {
+                    if chasing { chase(sink, fx, out, target, node.midi, before: song, sessionShift: sessionOffset, held: held + i * 2048) }
                     send(sink, fx, out, target, node.midi, startFrame: song, sessionShift: sessionOffset, frames: arrangement, held: held + i * 2048)
                 }
                 if arrangement < frames { releaseNotes(of: i, frame: song + sessionOffset + Int64(arrangement)) }

@@ -2,7 +2,7 @@
 name: loopstudio-meditation
 description: Make meditation music for breath practice in loopstudio, one piece or a series, each delivered as one MP3 per tempo. The principles of breath-paced music (the breath is the clock, one sign per breath, two to four chords, development only in the sound), the recipe, compose_meditation, the check in the app, and render_variants with loudness normalization, MP3 files and a manifest. Use it when the person asks for meditation, yoga, breathing, relaxation or ambient music, or for a new piece in an existing series.
 metadata:
-  updated: 2026-11-21
+  updated: "2026-11-21"
 ---
 
 # Meditation music for breath practice
@@ -133,9 +133,11 @@ synth with rich factory pads. The notes and the fades stay; only the instrument 
 3. Many synths drop notes while a program loads. Start the first note at least one beat after the program
    change; shorten that first note by the same amount.
 4. Set the level of the layer at the end value of its volume fade lane, not only the track volume: the lane
-   drives the volume. Measure each layer alone with `render_bounce` from tick 0, because a program change and
-   a long note sound only when the render starts at or before them. Keep the mix about 5 LU above the sign
-   track alone, as in a composed piece.
+   drives the volume. Measure each layer alone with `render_bounce`. Playback and a render that start inside
+   the piece chase the MIDI before the start (the last bank select, program change and controller values,
+   and the notes that still hold), so the plugin plays the right preset from any position. Keep the mix about
+   5 LU above the sign track alone, as in a composed piece. The layers fade in over the intro breaths, so the
+   sign alone sounds in the first seconds.
 5. Measure on a copy of the project. A headless session saves its changes (a mute for a solo check, too)
    into the project and its journal.
 6. Today `param_set` cannot reach a plugin's own parameters. Shape the sound with MIDI controls in the clip

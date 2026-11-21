@@ -1,6 +1,7 @@
 import Foundation
 import LoopStudioCore
 import LoopStudioProject
+import LoopStudioEngine
 
 /// What a project open came back with.
 public struct SessionOpened: Sendable {
@@ -41,10 +42,33 @@ public protocol EditSession: Sendable {
     func apply(_ command: Command, coalescingKey: String?) async throws
     func undo() async throws -> Bool
     func redo() async throws -> Bool
+
+    // Hosted plugins. File mode has no running plugin: the defaults below say so, and the plugin tools load
+    // their own instances (`PluginProbe`). The app answers from the instances it plays.
+
+    /// True when the session plays the plugins itself and loads a new one on its own (the app).
+    var hostsPlugins: Bool { get async }
+    /// The parameters of a device's running plugin, with their values now. `nil`: no running instance.
+    func livePluginParameters(track: TrackID, device: DeviceID) async -> [PluginParameterInfo]?
+    /// Moves a parameter of the running plugin, as its knob does. False: no running instance.
+    func setLivePluginParameter(track: TrackID, device: DeviceID, key: String, value: Double) async -> Bool
+    /// The factory presets of the running plugin and the loaded one. `nil`: no running instance.
+    func livePluginPresets(device: DeviceID) async -> (presets: [PluginPresetInfo], current: PluginPresetInfo?)?
+    /// Loads a factory preset into the running plugin. False: no running instance or no such preset.
+    func selectLivePluginPreset(device: DeviceID, number: Int) async -> Bool
+    /// The project as a render must see it. The app first writes the states of its running plugins into it.
+    func projectForRender() async throws -> Project
 }
 
 public extension EditSession {
     func apply(_ command: Command) async throws { try await apply(command, coalescingKey: nil) }
+
+    var hostsPlugins: Bool { get async { false } }
+    func livePluginParameters(track: TrackID, device: DeviceID) async -> [PluginParameterInfo]? { nil }
+    func setLivePluginParameter(track: TrackID, device: DeviceID, key: String, value: Double) async -> Bool { false }
+    func livePluginPresets(device: DeviceID) async -> (presets: [PluginPresetInfo], current: PluginPresetInfo?)? { nil }
+    func selectLivePluginPreset(device: DeviceID, number: Int) async -> Bool { false }
+    func projectForRender() async throws -> Project { try await project() }
 }
 
 extension ProjectSession: EditSession {}

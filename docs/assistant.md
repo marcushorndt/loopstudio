@@ -35,7 +35,7 @@ Two additions make the tools usable by a language model:
   thin wrapper that builds a `Command`. Every tool carries `strict: true` and a closed schema, so the arguments
   always validate. `command_apply` stays for the long tail.
 - **A catalog the model reads, not guesses.** `effect_catalog` already lists every built-in device with its
-  parameter keys, ranges and units from `EffectSpec`. Audio Units report their parameters through the host. The
+  parameter keys, ranges and units from `EffectSpec`. Audio Units report their parameters through the host (`plugin_params`). The
   model sets `param_set(device, key, value)` with a key from the catalog; an unknown key is a rejection, not a
   silent no-op.
 

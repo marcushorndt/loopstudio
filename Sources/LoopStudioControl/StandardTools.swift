@@ -224,7 +224,8 @@ public enum StandardTools {
                 throw ToolFailure("file exists; pass overwrite: true to replace it")
             }
             guard let package = await session.packageURL else { throw ToolFailure("no project is open") }
-            let project = try await session.project()
+            // The app writes the states of its running plugins in first, so the bounce sounds as they do now.
+            let project = try await session.projectForRender()
             let loaded = AudioBank.load(project: project) { AssetStore.fileURL(for: $0, in: package) }
             // Hosted plugins in their own instances, and the saved Session launches.
             let prepared = await OfflineRender.prepare(project, bank: loaded.bank)
@@ -627,8 +628,9 @@ public enum StandardTools {
             ("setClipAutomationLength (unlink: a 16-bar curve over a 1-bar loop; null links it again)",
              .setClipAutomationLength(clip: ClipID(uuid(4)), length: 61_440)),
             ("setMIDINotes (muted: the note stays but does not play)", .setMIDINotes(clip: ClipID(uuid(9)), notes: [MIDINote(tick: 0, length: 480, pitch: 60, velocity: 100)])),
-            ("setMIDIControls (controllers, pitch bend and pressure of the clip; status 0xB0 + channel = controller, 0xE0 = pitch bend with data1 low and data2 high 7 bits; 64 = sustain, 1 = mod wheel; ramp true = the value moves in a line to the next event of the same kind, false or absent = it holds)",
-             .setMIDIControls(clip: ClipID(uuid(9)), controls: [MIDIControlEvent.controller(64, 127, tick: 0), MIDIControlEvent.controller(64, 0, tick: 1920), MIDIControlEvent.pitchBend(4096, tick: 480), MIDIControlEvent.controller(1, 0, tick: 0, ramp: true), MIDIControlEvent.controller(1, 127, tick: 1920)])),
+            ("setMIDIControls (controllers, pitch bend, pressure and program changes of the clip; status 0xB0 + channel = controller, 0xE0 = pitch bend with data1 low and data2 high 7 bits, 0xC0 (192) = program change with data1 = the program from 0 (a plugin's sound, if it takes one); 64 = sustain, 1 = mod wheel; ramp true = the value moves in a line to the next event of the same kind, false or absent = it holds)",
+             .setMIDIControls(clip: ClipID(uuid(9)), controls: [MIDIControlEvent(tick: 0, status: 0xC0, data1: 4, data2: 0),
+                                                                MIDIControlEvent.controller(64, 127, tick: 0), MIDIControlEvent.controller(64, 0, tick: 1920), MIDIControlEvent.pitchBend(4096, tick: 480), MIDIControlEvent.controller(1, 0, tick: 0, ramp: true), MIDIControlEvent.controller(1, 127, tick: 1920)])),
             ("setClipGroove (a template from effect_catalog \"grooves\"; timing and velocity 0...1; null plays straight)",
              .setClipGroove(clip: ClipID(uuid(9)), groove: GrooveSetting(groove: "swing16-58", timing: 1, velocity: 0.5))),
             ("commitGroove (burns the groove into the notes)", .commitGroove(clip: ClipID(uuid(9)))),

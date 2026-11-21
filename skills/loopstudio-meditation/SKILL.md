@@ -140,8 +140,13 @@ synth with rich factory pads. The notes and the fades stay; only the instrument 
    sign alone sounds in the first seconds.
 5. Measure on a copy of the project. A headless session saves its changes (a mute for a solo check, too)
    into the project and its journal.
-6. Today `param_set` cannot reach a plugin's own parameters. Shape the sound with MIDI controls in the clip
-   (CC ramps for the cutoff or the volume) or with the preset choice.
+6. Shape the sound over the piece with automation lanes on the plugin's parameters (`plugin_params`
+   lists the keys, `au.<address>`; `setAutomation` with that key as `parameter`), with `param_set`, or
+   with MIDI controls in the clip. Keep a long-range lane subtle: a few points, 10 to 20 breaths apart,
+   inside a narrow range. Some plugins emulate hardware whose parameters are front-panel knobs: the
+   knobs show their own position, not the preset's values, and a knob move sets the value at once. Put
+   the first point of such a lane after the program change, near the preset's own value: find it by a
+   short solo bounce per value and compare the sound with the bounce that has no lane.
 
 ### 4. Render every tempo
 

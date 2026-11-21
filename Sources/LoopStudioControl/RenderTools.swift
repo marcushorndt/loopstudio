@@ -35,7 +35,8 @@ public extension StandardTools {
             annotations: ToolAnnotations(destructive: true)
         ) { args in
             guard let package = await session.packageURL else { throw ToolFailure("no project is open") }
-            let project = try await session.project()
+            // In the app: the plugin states as they are now, as render_bounce takes them.
+            let project = try await session.projectForRender()
             let folder = try args.optionalString("folder").map { try fileURL($0) } ?? TempoVariants.defaultFolder(for: package)
             var options = TempoVariants.Options(folder: folder)
             options.name = args.optionalString("name")

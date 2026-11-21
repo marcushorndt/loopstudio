@@ -74,7 +74,7 @@ public enum Resolve {
             return (p.key, p.min, p.max, p.name)
         }
         let keys = (device.pluginParams ?? []).prefix(40).map { "\($0.key) (\($0.name))" }.joined(separator: ", ")
-        throw ToolFailure("no parameter '\(key)' on \(device.name). " + (keys.isEmpty ? "The plugin has not reported its parameters yet." : "Parameters: \(keys)."))
+        throw ToolFailure("no parameter '\(key)' on \(device.name). " + (keys.isEmpty ? "plugin_params lists the plugin's parameters." : "Parameters: \(keys)."))
     }
 }
 
@@ -85,7 +85,7 @@ public extension StandardTools {
     Named tools: track_add, track_rename, track_set, track_remove, device_add, device_remove, device_move, device_bypass, \
     param_set, clip_create, clip_set, clip_remove, notes_set, send_set, tempo_set, loop_set. A track is an id, a name, "master" \
     or its position from 1. A device is an id, a name or its position in the track's chain from 1. A clip is an id, a name, \
-    or "<track>/slot N". A parameter is its key or its name from effect_catalog. Every change returns a receipt with the \
+    or "<track>/slot N". A parameter is its key or its name from effect_catalog, or from plugin_params for an Audio Unit. Every change returns a receipt with the \
     values read back from the project after the change; the receipt is the proof, the arguments are not.
     """
 
@@ -154,28 +154,32 @@ public extension StandardTools {
         })
 
         tools.append(Tool(
-            name: "device_add", title: "Add a built-in device",
-            description: "Add a built-in effect or instrument (id from effect_catalog) to a track. index: position in the chain from 0; omitted: at the end. An instrument goes to the front of a MIDI track. Returns the device id. For an Audio Unit use command_apply with insertDevice.",
+            name: "device_add", title: "Add a device",
+            description: "Add a built-in effect or instrument (device: an id from effect_catalog) or an Audio Unit (plugin: an identifier \"type/subtype/manufacturer\" from plugin_catalog, or a name that only one installed plugin has) to a track. index: position in the chain from 0; omitted: at the end. An instrument takes the place of the track's instrument, or goes to the front of a MIDI track. Returns the device id.",
             inputSchema: Schema.object(["track": trackArg, "device": Schema.string("Built-in id from effect_catalog, such as delay, eq3, reverb, acid"),
-                                        "index": Schema.integer("Position in the chain from 0", minimum: 0)], required: ["track", "device"]),
+                                        "plugin": Schema.string("An Audio Unit: its identifier from plugin_catalog, or its name"),
+                                        "index": Schema.integer("Position in the chain from 0", minimum: 0)], required: ["track"]),
             annotations: ToolAnnotations()
         ) { args in
             let project = try await session.project()
             let t = try Resolve.track(try args.string("track"), in: project)
-            let id = try args.string("device")
+            let builtIn = args.optionalString("device"), plugin = args.optionalString("plugin")
+            if let plugin {
+                guard builtIn == nil else { throw ToolFailure("give device (built-in) or plugin (Audio Unit), not both") }
+                return try await PluginAccess.add(session: session, ref: plugin, track: t, index: args.optionalInt("index"), sampleRate: project.sampleRate)
+            }
+            guard let id = builtIn else { throw ToolFailure("give device (a built-in id from effect_catalog) or plugin (an Audio Unit from plugin_catalog)") }
             guard let spec = BuiltInEffects.spec(id), let slot = BuiltInEffects.makeSlot(id) else {
                 let ids = (BuiltInEffects.all + BuiltInInstruments.all).map(\.id).joined(separator: ", ")
-                throw ToolFailure("no built-in device '\(id)'. Ids: \(ids).")
+                throw ToolFailure("no built-in device '\(id)'. Ids: \(ids). For an Audio Unit give plugin.")
             }
             if spec.isInstrument {
                 guard t.kind == .midi else { throw ToolFailure("\(spec.name) is an instrument; it needs a MIDI track (\(t.name) is \(t.kind.rawValue))") }
-                // An instrument takes the place of the one the track has, like a drop in the app.
-                if let old = t.devices.firstIndex(where: { d in
-                    d.format == "builtin" && (BuiltInInstruments.spec(d.identifier)?.isInstrument ?? false)
-                }) {
+                // An instrument takes the place of the one the track has (built-in or hosted), like a drop in the app.
+                if let old = t.devices.firstIndex(where: PluginAccess.isInstrument) {
                     return try await session.receipt(.batch(commands: [.removeDevice(track: t.id, device: t.devices[old].id),
                                                                         .insertDevice(track: t.id, device: slot, index: old)]),
-                                                     extra: ["device": .string(slot.id.description)])
+                                                     extra: ["device": .string(slot.id.description), "replaced": .string(t.devices[old].name)])
                 }
                 return try await session.receipt(.insertDevice(track: t.id, device: slot, index: 0), extra: ["device": .string(slot.id.description)])
             }
@@ -220,15 +224,19 @@ public extension StandardTools {
 
         tools.append(Tool(
             name: "param_set", title: "Set a device parameter",
-            description: "Set one parameter of a device. param: the key or the name from effect_catalog. value: a number in the parameter's range; for a choice parameter the index of the choice. The receipt reads the value back.",
+            description: "Set one parameter of a device. param: the key or the name from effect_catalog (built-in) or from plugin_params (Audio Unit, key \"au.<address>\"). value: a number in the parameter's range; for a choice parameter the index of the choice. An Audio Unit value is checked against the plugin itself; in the app the playing plugin takes it at once. The receipt reads the value back.",
             inputSchema: Schema.object(["track": trackArg, "device": deviceArg, "param": Schema.string("Parameter key or name"),
                                         "value": Schema.number("The new value")], required: ["track", "device", "param", "value"]),
             annotations: ToolAnnotations(idempotent: true)
         ) { args in
             let t = try Resolve.track(try args.string("track"), in: try await session.project())
             let d = try Resolve.device(try args.string("device"), on: t)
-            let p = try Resolve.param(try args.string("param"), of: d)
             guard let v = args.optionalDouble("value") else { throw ToolFailure("value must be a number") }
+            if d.format == "audiounit" {
+                return try await PluginAccess.set(session: session, ref: try args.string("param"), value: v, track: t, device: d,
+                                                  sampleRate: try await session.project().sampleRate)
+            }
+            let p = try Resolve.param(try args.string("param"), of: d)
             guard v >= p.min, v <= p.max else { throw ToolFailure("\(p.name) takes \(p.min) to \(p.max); \(v) is outside") }
             return try await session.receipt(.setDeviceParam(track: t.id, device: d.id, key: p.key, value: v))
         })

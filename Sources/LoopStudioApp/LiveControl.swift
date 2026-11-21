@@ -1,6 +1,7 @@
 import Foundation
 import LoopStudioControl
 import LoopStudioCore
+import LoopStudioEngine
 import LoopStudioProject
 
 /// The running app as an MCP server: `loopstudio mcp` finds the socket and forwards to it, so an agent edits
@@ -61,7 +62,7 @@ final class AppSession: EditSession, @unchecked Sendable {
     func revision() async -> Int { await MainActor.run { model.revision } }
 
     func apply(_ command: Command, coalescingKey: String?) async throws {
-        do { try await MainActor.run { try model.tryApply(command, key: coalescingKey, grouped: grouped) } }
+        do { try await MainActor.run { if !routeToPlugin(command) { try model.tryApply(command, key: coalescingKey, grouped: grouped) } } }
         catch { throw ToolFailure("command rejected: \(error)") }
     }
 
@@ -69,9 +70,58 @@ final class AppSession: EditSession, @unchecked Sendable {
     func applied(_ command: Command, coalescingKey: String?) async throws -> AppliedChange {
         try await MainActor.run {
             let before = model.project, revisionBefore = model.revision
-            do { try model.tryApply(command, key: coalescingKey, grouped: grouped) }
+            do { if !routeToPlugin(command) { try model.tryApply(command, key: coalescingKey, grouped: grouped) } }
             catch { throw ToolFailure("command rejected: \(error)") }
             return AppliedChange(before: before, after: model.project, revisionBefore: revisionBefore, revisionAfter: model.revision)
+        }
+    }
+
+    /// A `setDeviceParam` with an "au." key for a plugin that plays goes into the plugin, as its knob does
+    /// (`AppModel.setDeviceParam`): the plugin state carries the value, so there is no command. True when it went there.
+    @MainActor
+    private func routeToPlugin(_ command: Command) -> Bool {
+        guard case .setDeviceParam(let track, let device, let key, let value) = command, key.hasPrefix("au."),
+              model.host.units[device] != nil else { return false }
+        model.setDeviceParam(track, device, key, value)
+        return true
+    }
+
+    // MARK: Hosted plugins: the instances the app plays
+
+    var hostsPlugins: Bool { get async { true } }
+
+    func livePluginParameters(track: TrackID, device: DeviceID) async -> [PluginParameterInfo]? {
+        guard let (unit, identifier, rate) = await MainActor.run(body: { () -> (AudioUnitEffect, String, Double)? in
+            guard let unit = model.host.units[device], let slot = model.project.track(track)?.device(device) else { return nil }
+            return (unit, slot.identifier, model.project.sampleRate)
+        }) else { return nil }
+        let defaults = await PluginProbe.shared.defaults(identifier: identifier, sampleRate: rate)
+        return await MainActor.run { unit.parameterList(defaults: defaults) }
+    }
+
+    func setLivePluginParameter(track: TrackID, device: DeviceID, key: String, value: Double) async -> Bool {
+        await MainActor.run {
+            guard model.host.units[device] != nil else { return false }
+            model.setDeviceParam(track, device, key, value)
+            return true
+        }
+    }
+
+    func livePluginPresets(device: DeviceID) async -> (presets: [PluginPresetInfo], current: PluginPresetInfo?)? {
+        await MainActor.run {
+            guard let unit = model.host.units[device] else { return nil }
+            return (unit.factoryPresetList, unit.currentPresetInfo)
+        }
+    }
+
+    func selectLivePluginPreset(device: DeviceID, number: Int) async -> Bool {
+        await MainActor.run { model.selectPluginPreset(device, number: number) }
+    }
+
+    func projectForRender() async throws -> Project {
+        await MainActor.run {
+            model.captureStatesForExport()
+            return model.project
         }
     }
 
@@ -244,8 +294,18 @@ enum AppTools {
                     if let text = reader.paramValue(track.id, d.id, param.key) { k["shown"] = .string(text) }
                     return .object(k)
                 })
+            } else if let unit = m.host.units[d.id] {
+                // The plugin that plays: its values now, with its own text for them.
+                let params = unit.parameterList()
+                o["knobs"] = .array(params.prefix(64).map { p in
+                    var k: [String: JSONValue] = ["key": .string(p.key), "name": .string(p.name), "value": .number((p.value * 1_000_000).rounded() / 1_000_000)]
+                    if let s = p.shown, !s.isEmpty { k["shown"] = .string(s) }
+                    return .object(k)
+                })
+                if params.count > 64 { o["moreKnobs"] = .string("\(params.count - 64) more: plugin_params lists them all") }
             } else if let params = d.pluginParams {
                 o["knobs"] = .array(params.prefix(64).map { .object(["key": .string($0.key), "name": .string($0.name), "value": .number(d.params[$0.key] ?? $0.def)]) })
+                o["note"] = .string("the plugin is not running; the values are the saved ones")
             }
             if let rack = d.rack {
                 o["chains"] = .array(rack.chains.map { chain in

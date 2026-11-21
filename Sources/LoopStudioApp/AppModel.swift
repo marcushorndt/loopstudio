@@ -1802,12 +1802,18 @@ final class AppModel {
     private func captureStates() {
         let states = host.states()
         guard !states.isEmpty else { return }
+        // The state of a plugin that plays carries every value: the "au." values an agent stored in file mode
+        // were set on it when it loaded (`PluginHost.apply`). They go, so they cannot later undo a knob turned here.
+        func capture(_ device: inout DeviceSlot, _ data: Data) {
+            device.state = data
+            if device.params.keys.contains(where: { $0.hasPrefix("au.") }) { device.params = device.params.filter { !$0.key.hasPrefix("au.") } }
+        }
         // Racks included: `withDevice` reaches a plugin at any depth.
         for (id, data) in states {
             for i in project.tracks.indices where project.tracks[i].device(id) != nil {
-                try? project.tracks[i].withDevice(id) { $0.state = data }
+                try? project.tracks[i].withDevice(id) { capture(&$0, data) }
             }
-            if project.master.device(id) != nil { try? project.master.withDevice(id) { $0.state = data } }
+            if project.master.device(id) != nil { try? project.master.withDevice(id) { capture(&$0, data) } }
         }
     }
 
@@ -2093,6 +2099,14 @@ final class AppModel {
             return
         }
         apply(.setDeviceParam(track: track, device: device, key: key, value: value), key: "dev\(device)\(key)")
+    }
+
+    /// Loads a factory preset into a plugin that plays, as its own window would: no command, no undo step; the
+    /// state carries it. False when the plugin is not loaded or has no such preset.
+    func selectPluginPreset(_ device: DeviceID, number: Int) -> Bool {
+        guard let unit = host.units[device], unit.selectFactoryPreset(number) else { return false }
+        pluginParamRevision += 1
+        return true
     }
 
     func setSend(from track: Track, to target: TrackID, db: Double) {

@@ -67,6 +67,8 @@ public struct ParameterAddress: Hashable, Codable, Sendable {
     /// In the lanes of an audio or MIDI clip: "the track that holds the clip". A mixer lane with this node
     /// moves with the clip to another track.
     public static let ownTrack = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+    /// The parameter of the master's Tempo lane.
+    public static let tempo = "tempo"
 
     /// The address with `ownTrack` replaced by the track that holds the clip.
     public func resolved(owner: TrackID) -> ParameterAddress {

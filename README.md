@@ -146,7 +146,8 @@ MIDI clock in (start, continue, stop, song position, tempo follow) and out, MIDI
 the whole UI with key ranges, min and max, and device on and off as a target. See `docs/midi.md`.
 
 **Meter.** The toolbar shows the time signature at the song start in two fields: type a number, or drag
-up and down. The MCP sets it with `tempo_set` (`numerator`, `denominator`).
+up and down. The MCP sets it with `tempo_set` (`numerator`, `denominator`). The master track has a Tempo lane:
+its points are the tempo changes, a straight segment ramps, a hold jumps.
 
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.

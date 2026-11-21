@@ -1113,7 +1113,9 @@ final class AppModel {
 
     /// The parameters of a track that hold automation points.
     func automatedTargets(_ track: Track) -> Set<ParameterAddress> {
-        Set(track.automation.filter { !$0.points.isEmpty }.map(\.target))
+        var set = Set(track.automation.filter { !$0.points.isEmpty }.map(\.target))
+        if track.kind == .master, project.tempoMap.points.count > 1 { set.insert(ParameterAddress(node: track.id.rawValue, parameter: ParameterAddress.tempo)) }
+        return set
     }
 
     func setLane(_ track: Track, _ address: ParameterAddress, shown: Bool) {
@@ -1333,7 +1335,8 @@ final class AppModel {
     }
 
     func automationPoints(_ track: Track, _ address: ParameterAddress) -> [AutomationPoint] {
-        track.automation.first { $0.target == address }?.points ?? []
+        if project.isTempoLane(address) { return project.tempoAutomationPoints }
+        return track.automation.first { $0.target == address }?.points ?? []
     }
 
     // MARK: Selection

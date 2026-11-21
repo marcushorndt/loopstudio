@@ -455,6 +455,11 @@ extension Project {
 
         case .setAutomation(let trackID, let target, let points):
             let clean = try Self.cleanPoints(points)
+            if master.id == trackID && target.parameter == ParameterAddress.tempo {
+                let old = tempoMap.points
+                tempoMap = TempoMap(points: Self.tempoPoints(clean, keeping: tempoMap.bpm(at: 0)))
+                return .setTempoPoints(points: old)
+            }
             return try withTrack(trackID) { t in
                 let old = t.automation.first { $0.target == target }?.points ?? []
                 if let i = t.automation.firstIndex(where: { $0.target == target }) {

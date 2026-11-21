@@ -87,6 +87,8 @@ extension Project {
         }
         add(track.id.rawValue, "volume", "Volume", -60, 6, 0, "dB")
         add(track.id.rawValue, "pan", "Pan", -1, 1, 0)
+        // The master's Tempo lane is the song's tempo map: its points are the tempo points.
+        if track.kind == .master { add(track.id.rawValue, ParameterAddress.tempo, "Tempo", 20, 300, tempoMap.bpm(at: 0), "BPM") }
         for send in track.sends {
             if let target = self.track(send.target) {
                 add(track.id.rawValue, "send.\(send.target.rawValue.uuidString)", "Send to \(target.name)", -60, 0, -60, "dB")
@@ -130,6 +132,22 @@ extension Project {
     public func automationTarget(_ address: ParameterAddress) -> AutomationTarget? {
         automationTargets().first { $0.address == address }
     }
+
+    /// The master's Tempo lane: `setAutomation` on it writes the tempo map, not a lane.
+    public func isTempoLane(_ address: ParameterAddress) -> Bool {
+        address.node == master.id.rawValue && address.parameter == ParameterAddress.tempo
+    }
+
+    /// The tempo map as lane points: a ramp is a straight segment, a jump holds until the next point.
+    public var tempoAutomationPoints: [AutomationPoint] {
+        tempoMap.points.map { AutomationPoint(tick: $0.tick, value: $0.bpm, curve: $0.ramp ? .linear : .hold) }
+    }
+
+    /// Lane points as tempo points: any curve but a hold ramps straight to the next point.
+    public static func tempoPoints(_ points: [AutomationPoint], keeping first: Double) -> [TempoPoint] {
+        let tempo = points.map { TempoPoint(tick: $0.tick, bpm: $0.value, ramp: $0.curve != .hold) }
+        return tempo.isEmpty ? [TempoPoint(tick: 0, bpm: first)] : tempo
+    }
 }
 
 // MARK: Clip automation
@@ -138,7 +156,7 @@ extension Project {
     /// The parameters a clip can move. An audio or MIDI clip moves its own track, with mixer lanes on
     /// `ParameterAddress.ownTrack`; a dummy clip can move every parameter of the project.
     public func clipAutomationTargets(_ clip: Clip, owner: Track) -> [AutomationTarget] {
-        if case .dummy = clip { return automationTargets() }
+        if case .dummy = clip { return automationTargets().filter { !isTempoLane($0.address) } }
         return automationTargets(of: owner).map { t in
             var t = t
             if t.address.node == owner.id.rawValue { t.address.node = ParameterAddress.ownTrack }

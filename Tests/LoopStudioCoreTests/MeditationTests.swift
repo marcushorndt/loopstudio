@@ -139,3 +139,17 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
         try Command.setTimeSignatures(changes: [TimeSignatureChange(tick: 960, signature: TimeSignature(3, 4))]).apply(to: &p)
     }
 }
+
+@Test func theMasterTempoLaneWritesTheTempoMap() throws {
+    var p = Project(name: "t", sampleRate: 48_000)
+    let address = ParameterAddress(node: p.master.id.rawValue, parameter: ParameterAddress.tempo)
+    #expect(p.isTempoLane(address) && p.automationTarget(address)?.unit == "BPM")
+    let undo = try Command.setAutomation(track: p.master.id, target: address, points: [
+        AutomationPoint(tick: 0, value: 100, curve: .linear), AutomationPoint(tick: 3840, value: 140, curve: .hold),
+    ]).apply(to: &p)
+    #expect(p.tempoMap.points == [TempoPoint(tick: 0, bpm: 100, ramp: true), TempoPoint(tick: 3840, bpm: 140)])
+    #expect(p.master.automation.isEmpty)
+    #expect(p.tempoAutomationPoints.map(\.value) == [100, 140])
+    _ = try undo.apply(to: &p)
+    #expect(p.tempoMap.points == [TempoPoint(tick: 0, bpm: 120)])
+}

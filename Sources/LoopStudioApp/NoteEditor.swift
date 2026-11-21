@@ -7,7 +7,9 @@ import SwiftUI
 /// pitch, as long as it sounds and as thick as it is loud, also the notes of a chord. Drag a blob up or down to
 /// change its pitch (in semitones; with Option free), sideways to move it in time, and its right end to make it
 /// longer or shorter. A double click puts a note on the nearest semitone. A drag over empty space marks the notes
-/// in its box (with Shift it adds them), Shift-click marks one more; a drag of a marked note moves them all.
+/// in its box (with Shift or Command it adds them), Shift-click or Command-click marks one more; a drag of a marked
+/// note moves them all. A right click marks the note under the pointer (unless it is marked) and opens a menu for
+/// the marked notes: mute, tune, reset, copy.
 /// Delete silences the marked notes, or brings them back, and takes marked copies out. ⌘D copies the marked
 /// notes right after them; a copy is a note of its own, and its Reset puts it back where it was made. The arrow keys move the marked notes: up and down a
 /// semitone (Shift: an octave), left and right a grid step (Command: the other step, Shift: shorter, longer). The page shows the file's own time line.
@@ -86,8 +88,16 @@ struct NoteEditor: View {
             zoom = 1; rowZoom = 1; startSeconds = 0; pitchOffset = 0
         }
         .onHover { wheel.inside = $0 }
-        .onAppear { wheel.install(scrolled) }
+        .onAppear { wheel.install(scrolled); wheel.installRightClick(rightClicked) }
         .onDisappear { model.markAudioNotes([], primary: nil); wheel.remove() }
+    }
+
+    /// A right click on a note that is not marked marks only it, as in the Finder; on a marked note or on empty
+    /// space the marking stays. The menu then acts on the marked notes.
+    private func rightClicked() {
+        model.noteEditorFocus = true
+        guard let key = geometry.noteAt?(geometry.pointer), !model.selectedAudioNotes.contains(key) else { return }
+        model.markAudioNotes([key], primary: key)
     }
 
     private func message(_ text: String) -> some View {
@@ -238,6 +248,7 @@ struct NoteEditor: View {
         let edit = model.noteEdit(clip)
         let l = layout(analysis, edit, size: size)
         let selected = model.selectedAudioNotes
+        geometry.noteAt = { p in hit(p, analysis, edit, l)?.0 }
         let loudest = max(1e-6, analysis.notes.flatMap(\.level).max() ?? 1)
         return Canvas { ctx, size in
             // Rows: the black keys darker, a line under every C, its name in the gutter.
@@ -295,6 +306,7 @@ struct NoteEditor: View {
         }
         .contentShape(Rectangle())
         .gesture(dragGesture(analysis, edit, l))
+        .contextMenu { NoteMenu(clip: clip) }
         // A pinch zooms in time around the fingers; with Option held it zooms the rows.
         .simultaneousGesture(MagnifyGesture()
             .onChanged { g in
@@ -307,7 +319,10 @@ struct NoteEditor: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onHover { inside in if !inside { NSCursor.arrow.set() } }
+        .onHover { inside in
+            wheel.overNotes = inside
+            if !inside { NSCursor.arrow.set() }
+        }
         .onContinuousHover { phase in
             guard case .active(let p) = phase else { return }
             geometry.pointer = p
@@ -346,7 +361,8 @@ struct NoteEditor: View {
     private func dragGesture(_ analysis: NoteAnalysis, _ edit: NoteEdit, _ l: Layout) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { v in
-                let shift = NSEvent.modifierFlags.contains(.shift)
+                // Shift or Command adds to the marked notes, as in the piano roll.
+                let shift = !NSEvent.modifierFlags.isDisjoint(with: [.shift, .command])
                 if drag == nil, marquee == nil {
                     focused = true
                     guard let (key, stretching) = hit(v.startLocation, analysis, edit, l) else {
@@ -357,7 +373,7 @@ struct NoteEditor: View {
                     }
                     var marked = model.selectedAudioNotes
                     if shift {
-                        // Shift-click adds a note to the marked ones, or takes it out.
+                        // Shift-click or Command-click adds a note to the marked ones, or takes it out.
                         if marked.contains(key) { marked.remove(key) } else { marked.insert(key) }
                         model.markAudioNotes(marked, primary: key)
                         guard marked.contains(key) else { return }
@@ -434,17 +450,9 @@ struct NoteEditor: View {
                 let muted = all.allSatisfy { edit.change($0)?.muted ?? false }
                 Text("\(marked.count) notes marked").font(.system(size: 12, weight: .semibold))
                 Button(muted ? "Unmute" : "Mute") { model.toggleNoteMute(clip, keys: marked) }
-                Button("Tune") {
-                    model.changeNotes(clip, all.compactMap { key in
-                        guard let n = item(key, analysis) else { return nil }
-                        var c = edit.change(key) ?? NoteChange(key: key)
-                        let to = (n.pitch + c.pitch).rounded() - n.pitch
-                        c.pitch = abs(to) < 0.005 ? 0 : to
-                        return c
-                    })
-                }
-                .help("Puts the marked notes on the nearest semitone")
-                Button("Reset") { model.applyNoteEdit(clip.id, all.reduce(edit) { $0.reset($1) }) }
+                Button("Tune") { model.tuneAudioNotes(clip, keys: marked) }
+                    .help("Puts the marked notes on the nearest semitone")
+                Button("Reset") { model.resetAudioNotes(clip, keys: marked) }
                     .disabled(all.allSatisfy { edit.reset($0) == edit })
                     .help("Found notes sound as recorded again; copies go back to where they were made")
             } else if let n = note {
@@ -493,12 +501,7 @@ struct NoteEditor: View {
                 model.applyNoteEdit(clip.id, e)
             }
             .help("Puts every note on the nearest semitone")
-            Button("Reset All") {
-                var e = edit
-                e.changes = []
-                e.copies = []
-                model.applyNoteEdit(clip.id, e)
-            }
+            Button("Reset All") { model.resetAllAudioNotes(clip) }
             .disabled(edit.isEmpty)
             .help("Back to the recording: every change and every copy goes")
         }
@@ -521,6 +524,41 @@ struct NoteEditor: View {
 
 /// A note on the Notes page: a found note under its key, or a copy under the copy's key with the found note
 /// it sounds again.
+/// The right-click menu of the Notes page. It acts on the marked notes; the right click has marked the note under
+/// the pointer first. Each action reads the marking when it runs.
+private struct NoteMenu: View {
+    @Environment(AppModel.self) private var model
+    let clip: AudioClip
+
+    var body: some View {
+        let edit = model.noteEdit(clip)
+        let keys = model.selectedAudioNotes
+        let copies = keys.filter { edit.copy($0) != nil }
+        if keys.isEmpty {
+            Text("Click a note or drag a box to mark notes")
+        } else {
+            let what = keys.count == 1 ? (copies.isEmpty ? "Note" : "Copy") : "\(keys.count) Notes"
+            let muted = keys.allSatisfy { edit.change($0)?.muted ?? false }
+            Button("\(muted ? "Unmute" : "Mute") \(what)") { model.toggleNoteMute(clip, keys: model.selectedAudioNotes) }
+            Button("Tune \(what)") { model.tuneAudioNotes(clip, keys: model.selectedAudioNotes) }
+            Button("Reset \(what)") { model.resetAudioNotes(clip, keys: model.selectedAudioNotes) }
+                .disabled(keys.allSatisfy { edit.reset($0) == edit })
+            Divider()
+            Button("Duplicate \(what)") { model.duplicateAudioNotes() }
+            if !copies.isEmpty {
+                Button(copies.count == 1 ? "Delete Copy" : "Delete \(copies.count) Copies", role: .destructive) {
+                    model.deleteAudioNotes(clip, keys: model.selectedAudioNotes.filter { model.noteEdit(clip).copy($0) != nil })
+                }
+            }
+        }
+        Divider()
+        Button("Reset All") { model.resetAllAudioNotes(clip) }
+            .disabled(edit.isEmpty)
+        Divider()
+        Text("Tune: to the nearest semitone · Reset: a copy goes back to where it was made · ⌘D duplicates · Delete mutes").font(.caption)
+    }
+}
+
 struct NoteItem {
     let key: String
     let note: DetectedNote
@@ -538,6 +576,8 @@ final class NoteGeometry {
     var items: (analysis: ObjectIdentifier, copies: [NoteCopy], list: [NoteItem])?
     var layout: NoteEditor.Layout?
     var pointer = CGPoint.zero
+    /// The note under a point in the last layout, for the right click.
+    var noteAt: ((CGPoint) -> String?)?
     /// The middle of the note area, where the buttons zoom.
     var width: CGFloat = 0
     var centre: CGFloat { 34 + (width - 34) / 2 }
@@ -547,7 +587,20 @@ final class NoteGeometry {
 @MainActor
 final class NoteWheel {
     var inside = false
+    /// The pointer is over the notes, not over the strip.
+    var overNotes = false
     private var token: Any?
+    private var clickToken: Any?
+
+    /// A right click (or a Control-click) over the notes calls `handle` before the context menu opens.
+    func installRightClick(_ handle: @escaping () -> Void) {
+        guard clickToken == nil else { return }
+        clickToken = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { [weak self] event in
+            guard let self, self.overNotes, event.type == .rightMouseDown || event.modifierFlags.contains(.control) else { return event }
+            handle()
+            return event
+        }
+    }
 
     func install(_ handle: @escaping (CGFloat, CGFloat, Bool, Bool) -> Bool) {
         guard token == nil else { return }
@@ -562,7 +615,9 @@ final class NoteWheel {
 
     func remove() {
         if let token { NSEvent.removeMonitor(token) }
+        if let clickToken { NSEvent.removeMonitor(clickToken) }
         token = nil
+        clickToken = nil
     }
 }
 

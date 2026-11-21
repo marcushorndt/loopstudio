@@ -95,6 +95,37 @@ extension AppModel {
         })
     }
 
+    /// Puts the notes on the semitone nearest to where they sound now (Tune on the Notes page).
+    func tuneAudioNotes(_ a: AudioClip, keys: Set<String>) {
+        guard let analysis = noteAnalyses[noteSource(a)] else { return }
+        let edit = noteEdit(a)
+        let items = Dictionary(analysis.items(edit).map { ($0.key, $0.note) }, uniquingKeysWith: { x, _ in x })
+        changeNotes(a, keys.sorted().compactMap { key in
+            guard let n = items[key] else { return nil }
+            var c = edit.current(key)
+            let to = (n.pitch + c.pitch).rounded() - n.pitch
+            c.pitch = abs(to) < 0.005 ? 0 : to
+            return c
+        })
+    }
+
+    /// Reset of some notes: a found note sounds as recorded again, a copy goes back to where it was made.
+    func resetAudioNotes(_ a: AudioClip, keys: Set<String>) {
+        let edit = noteEdit(a)
+        let next = keys.sorted().reduce(edit) { $0.reset($1) }
+        if next != edit { applyNoteEdit(a.id, next) }
+    }
+
+    /// Reset All: back to the recording, every change and every copy goes.
+    func resetAllAudioNotes(_ a: AudioClip) {
+        var edit = noteEdit(a)
+        guard !edit.isEmpty else { return }
+        edit.changes = []
+        edit.copies = []
+        markAudioNotes(selectedAudioNotes.filter { !$0.hasPrefix("copy-") }, primary: selectedAudioNote)
+        applyNoteEdit(a.id, edit)
+    }
+
     /// Delete on the Notes page: marked copies go; the marked found notes go silent, or sound again.
     func deleteAudioNotes(_ a: AudioClip, keys: Set<String>) {
         var edit = noteEdit(a)

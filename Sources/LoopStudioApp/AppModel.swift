@@ -1440,6 +1440,18 @@ final class AppModel {
         tempoNudges += 1
     }
 
+    /// The meter at the song start; later meter changes stay. One undo step per field drag or entry.
+    func setTimeSignature(numerator: Int? = nil, denominator: Int? = nil) {
+        var changes = project.timeSignatures
+        let old = changes.first?.signature ?? TimeSignature(4, 4)
+        let n = min(32, max(1, numerator ?? old.numerator))
+        let d = denominator ?? old.denominator
+        guard n != old.numerator || d != old.denominator else { return }
+        let first = TimeSignatureChange(tick: 0, signature: TimeSignature(n, d))
+        if changes.first?.tick == 0 { changes[0] = first } else { changes.insert(first, at: 0) }
+        apply(.setTimeSignatures(changes: changes), key: "meter")
+    }
+
     func setBPM(_ value: Double) {
         let v = min(max(value, 20), 999)
         // A tempo curve keeps its shape: every point scales by the same factor as the start tempo.

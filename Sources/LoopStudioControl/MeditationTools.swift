@@ -76,11 +76,15 @@ public enum MeditationWriter {
             "signEvery": .number(Double(r.signEvery)),
             "signLevel": .number(r.signLevel),
             "motion": .number(r.motion),
+            "exhale": .bool(r.exhale),
+            "space": .number(r.space),
+            "flute": .number(Double(r.flute)),
             "beatsPerBreath": .number(Double(r.beatsPerBreath)),
             "breaths": .number(Double(r.breaths)),
             "tempi": .array(r.tempi.map { .number($0) }),
             "minutesPerTempo": .object(lengths),
-            "tracks": .array(["Drone", "Pad", "Air", "Breath", "Space"].map { .string($0) }),
+            "tracks": .array((["Drone", "Pad", "Air"] + (r.flute > 0 ? ["Flute"] : []) + ["Breath", "Space"]
+                              + (r.space > 0 ? ["Hall", "Tape"] : [])).map { .string($0) }),
         ])
     }
 }
@@ -97,8 +101,9 @@ public extension StandardTools {
             Tool(
                 name: "compose_meditation", title: "Compose a meditation piece",
                 description: """
-                Writes a new project with a meditation piece for breath practice and opens it. One bar is one breath \
-                (beatsPerBreath beats, half in, half out); a bell sign sounds on the first beat every signEvery breaths. \
+                Writes a new project with a meditation piece for breath practice and opens it. One breath is two bars \
+                (beatsPerBreath beats, half in, half out: two 3/4 bars at 6 beats); a bell sign sounds on the first beat of the \
+                inhale every signEvery breaths, and with exhale a lower one on the exhale. \
                 A drone holds the root; a pad loops 2 to 4 chords; a high layer comes and goes; the pad filter moves slowly. \
                 The recipe goes into <project>/meditation.json, and fields left out come from the seed (default: today as \
                 yyyymmdd), so the same recipe makes the same piece. render_variants renders it in every tempo of `tempi`.
@@ -123,6 +128,9 @@ public extension StandardTools {
                     "signOctave": int("MIDI octave of the sign note (4 holds middle C). Default: from the sign."),
                     "signLevel": Schema.number("The sign louder (+) or softer (-) in dB, -24 to 12. Default 0."),
                     "motion": Schema.number("How much the Drone's mod oscillators move the drone, pad and high layer: 0 none, 1 the most. Default 0.6."),
+                    "exhale": .object(["type": .string("boolean"), "description": .string("A second, lower and softer sign on the exhale (a fourth under the inhale note). Default false: one sign per breath, on the inhale.")]),
+                    "space": Schema.number("How big the room is, 0 to 1: 0 only the Space reverb; more sends the layers to a long Hall reverb and a Tape echo bus with its own reverb. Default 0.7."),
+                    "flute": int("Breaths between flute phrases (two or three long notes from the chord, on the exhale), 4 to 64; 0 leaves the flute out. Default 0."),
                     "introBreaths": int("Breaths of fade-in. Default 4."),
                     "outroBreaths": int("Breaths of fade-out. Default 6."),
                     "airBlock": int("The high layer comes and goes in blocks of this many breaths; 0 leaves it out. Default 16."),

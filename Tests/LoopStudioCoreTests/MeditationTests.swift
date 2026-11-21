@@ -27,11 +27,12 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     #expect(minimal.tempi == [40, 45, 50, 55] && minimal.beatsPerBreath == 6 && minimal.breaths == 188)
 }
 
-@Test func theBreathIsTheBar() throws {
+@Test func theBreathIsTwoBars() throws {
     for seed in UInt64(1)...12 {
         let r = try Meditation.resolve(MeditationRecipe(name: "b", seed: seed, signEvery: seed % 2 == 0 ? 2 : 1))
         let p = try Meditation.compose(r)
-        #expect(p.timeSignatures.first?.signature == TimeSignature(6, 4))
+        // Two 3/4 bars per breath: one for the inhale, one for the exhale.
+        #expect(p.timeSignatures.first?.signature == TimeSignature(3, 4))
         #expect(p.tempoMap.points.first?.bpm == 40)
         let breath = Int64(6) * Tick.perQuarter
         let signs = midi(p, "Breath")!.notes
@@ -93,4 +94,48 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     // The notes do not depend on motion: only the sound does.
     #expect(midi(still, "Pad")?.notes == midi(moving, "Pad")?.notes)
     #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, motion: 2)) }
+}
+
+@Test func theExhaleSignIsLowerAndSofterOnTheSecondBar() throws {
+    let r = try Meditation.resolve(MeditationRecipe(name: "e", seed: 3, exhale: true))
+    let signs = midi(try Meditation.compose(r), "Breath")!.notes
+    let breath = Int64(6) * Tick.perQuarter, half = breath / 2
+    let inhale = signs.filter { $0.tick.rawValue % breath == 0 }, exhale = signs.filter { $0.tick.rawValue % breath == half }
+    #expect(inhale.count == exhale.count && inhale.count + exhale.count == signs.count)
+    #expect(Set(exhale.map(\.pitch)) == [inhale[0].pitch - 5])
+    #expect(exhale.map { Int($0.velocity) }.max()! < inhale.map { Int($0.velocity) }.min()!)
+}
+
+@Test func spaceAddsAHallAndATapeBusAndFluteAddsPhrases() throws {
+    let plain = try Meditation.compose(MeditationRecipe(name: "s", seed: 9, space: 0))
+    #expect(plain.tracks.map(\.name) == ["Drone", "Pad", "Air", "Breath", "Space"])
+    let big = try Meditation.compose(MeditationRecipe(name: "s", seed: 9, flute: 12))
+    #expect(big.tracks.map(\.name) == ["Drone", "Pad", "Air", "Flute", "Breath", "Space", "Hall", "Tape"])
+    let tape = big.tracks.first { $0.name == "Tape" }!
+    #expect(tape.devices.map(\.identifier) == ["tapeEcho", "reverb"])
+    for name in ["Pad", "Air", "Flute", "Breath"] {
+        let t = big.tracks.first { $0.name == name }!
+        #expect(Set(t.sends.map(\.target)) == Set(big.tracks.filter { $0.kind == .returnTrack }.map(\.id)), "\(name)")
+    }
+    // The flute plays on the exhale, high, now and then; the other layers keep their notes.
+    let flute = midi(big, "Flute")!.notes
+    let breath = Int64(6) * Tick.perQuarter
+    #expect(flute.count >= 10 && flute.allSatisfy { (72...86).contains(Int($0.pitch)) })
+    #expect(Set(flute.map { $0.tick.rawValue % breath }).contains(breath / 2))
+    #expect(midi(big, "Pad")!.notes == midi(plain, "Pad")!.notes)
+    #expect(big.validate().isEmpty, "\(big.validate())")
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, space: 2)) }
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, flute: 2)) }
+}
+
+@Test func theMeterCommandSetsTheSignatureAndUndoes() throws {
+    var p = Project(name: "m", sampleRate: 48_000)
+    let before = p.timeSignatures
+    let undo = try Command.setTimeSignatures(changes: [TimeSignatureChange(tick: 0, signature: TimeSignature(3, 4))]).apply(to: &p)
+    #expect(p.timeSignatures.first?.signature == TimeSignature(3, 4))
+    _ = try undo.apply(to: &p)
+    #expect(p.timeSignatures == before)
+    #expect(throws: CommandError.self) {
+        try Command.setTimeSignatures(changes: [TimeSignatureChange(tick: 960, signature: TimeSignature(3, 4))]).apply(to: &p)
+    }
 }

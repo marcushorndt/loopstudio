@@ -86,8 +86,10 @@ are kept beside the file in the project, as Live keeps its `.asd` files. A rende
 plays any more leaves the project when it is saved.
 
 **Meditation music.** `loopstudio compose` (and the MCP tool `compose_meditation`) writes a complete piece
-for breath practice from a short recipe: one bar is one breath, a bell marks the inhale, a drone holds the
-root, a pad loops two to four chords, a high layer comes and goes, and a master chain ends in a limiter. The
+for breath practice from a short recipe: two 3/4 bars are one breath (in, out), a bell marks the inhale
+(optionally a lower one the exhale), a drone holds the root, a pad loops two to four chords, a high layer
+comes and goes, an optional flute plays rare phrases, a Hall reverb and a Tape echo bus make the room, and
+a master chain ends in a limiter. The
 seed picks the key, the mode, the chords and the bell, so a new piece needs only a new seed. The skill
 `loopstudio-meditation` holds the principles and the steps up to one MP3 per tempo.
 
@@ -142,6 +144,9 @@ clip light, a gain reduction meter on dynamics.
 **MIDI.** Notes in from hardware and Network MIDI, notes out per track with channel and time shift,
 MIDI clock in (start, continue, stop, song position, tempo follow) and out, MIDI map mode (⇧⌘M) for
 the whole UI with key ranges, min and max, and device on and off as a target. See `docs/midi.md`.
+
+**Meter.** The toolbar shows the time signature at the song start in two fields: type a number, or drag
+up and down. The MCP sets it with `tempo_set` (`numerator`, `denominator`).
 
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.

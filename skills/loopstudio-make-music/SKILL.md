@@ -2,7 +2,7 @@
 name: loopstudio-make-music
 description: Build a piece of music in loopstudio through the MCP, from an empty project to a checked bounce. Tracks, built-in instruments, plugin instruments and effects (Audio Units) with their parameters and presets, MIDI notes, samples, session clips with follow actions, effects and sends, the mix, a render_bounce check of peak, loudness, clipping and silence, and the export of tempo variants as MP3 files (render_variants). Use it when the person asks you to make, sketch or arrange a track, beat or loop.
 metadata:
-  updated: 2026-11-21
+  updated: "2026-11-21"
 ---
 
 # Make music in loopstudio
@@ -14,7 +14,9 @@ This skill gives the order of the steps. Read the result of each step before the
 
 1. Call `project_new` with an absolute path that ends in `.loopstudio`. Give `sampleRate` only when the
    person asks for one (default 48000).
-2. Set the tempo with `tempo_set` (20 to 999 BPM).
+2. Set the tempo with `tempo_set` (20 to 999 BPM). The same tool sets the meter at the start: `numerator`
+   (beats per bar) and `denominator` (4 for quarter notes, 8 for eighths). With `command_apply`,
+   `setTimeSignatures` sets all meter changes; the first one sits at tick 0.
 3. Call `effect_catalog` once. Keep its device ids, parameter keys, the `pads` of `drum808` and the
    `grooves`. Do not guess an id or a key.
 

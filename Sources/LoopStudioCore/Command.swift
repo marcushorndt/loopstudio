@@ -106,6 +106,8 @@ public enum Command: Codable, Sendable {
     case setSlot(track: TrackID, index: Int, slot: SessionSlot?)
 
     case setTempoPoints(points: [TempoPoint])
+    /// The meter: the first change sits at tick 0. One change gives the whole song one meter.
+    case setTimeSignatures(changes: [TimeSignatureChange])
     case setLoop(loop: LoopRegion?)
     case setRandomSeed(seed: UInt32)
     /// The fade every new audio clip gets at both ends, so a cut never clicks. 0 to 1000 ms.
@@ -590,6 +592,14 @@ extension Project {
             let old = tempoMap.points
             tempoMap = TempoMap(points: points)
             return .setTempoPoints(points: old)
+
+        case .setTimeSignatures(let changes):
+            let sorted = changes.sorted { $0.tick < $1.tick }
+            guard let first = sorted.first, first.tick == 0 else { throw CommandError.invalidValue("the first time signature must sit at tick 0") }
+            guard sorted.allSatisfy({ (1...32).contains($0.signature.numerator) }) else { throw CommandError.invalidValue("a time signature has 1 to 32 beats") }
+            let old = timeSignatures
+            timeSignatures = sorted
+            return .setTimeSignatures(changes: old)
 
         case .setLoop(let region):
             if let region, region.end <= region.start { throw CommandError.invalidValue("loop end must be after start") }

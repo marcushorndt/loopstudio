@@ -392,15 +392,32 @@ public extension StandardTools {
         })
 
         tools.append(Tool(
-            name: "tempo_set", title: "Set the tempo",
-            description: "Set the song tempo at the start (bpm, 20 to 999). Later tempo points keep their values.",
-            inputSchema: Schema.object(["bpm": Schema.number("Beats per minute")], required: ["bpm"]),
+            name: "tempo_set", title: "Set the tempo and the meter",
+            description: "Set the song tempo at the start (bpm, 20 to 999; later tempo points keep their values) and/or the meter at the start (numerator 1 to 32, denominator 1, 2, 4, 8, 16 or 32; later meter changes stay).",
+            inputSchema: Schema.object(["bpm": Schema.number("Beats per minute"),
+                                        "numerator": Schema.integer("Beats per bar, for example 3 for 3/4", minimum: 1, maximum: 32),
+                                        "denominator": Schema.integer("The note value of a beat: 4 for quarter notes, 8 for eighths")]),
             annotations: ToolAnnotations(idempotent: true)
         ) { args in
-            guard let bpm = args.optionalDouble("bpm"), TempoMap.bpmRange.contains(bpm) else { throw ToolFailure("bpm must be 20 to 999") }
-            var points = try await session.project().tempoMap.points
-            if points.isEmpty { points = [TempoPoint(tick: 0, bpm: bpm)] } else { points[0].bpm = bpm }
-            return try await session.receipt(.setTempoPoints(points: points))
+            let bpm = args.optionalDouble("bpm"), numerator = args.optionalInt("numerator"), denominator = args.optionalInt("denominator")
+            guard bpm != nil || numerator != nil || denominator != nil else { throw ToolFailure("give bpm, numerator or denominator") }
+            var receipt: JSONValue = .null
+            if let bpm {
+                guard TempoMap.bpmRange.contains(bpm) else { throw ToolFailure("bpm must be 20 to 999") }
+                var points = try await session.project().tempoMap.points
+                if points.isEmpty { points = [TempoPoint(tick: 0, bpm: bpm)] } else { points[0].bpm = bpm }
+                receipt = try await session.receipt(.setTempoPoints(points: points))
+            }
+            if numerator != nil || denominator != nil {
+                if let numerator, !(1...32).contains(numerator) { throw ToolFailure("numerator must be 1 to 32") }
+                if let denominator, ![1, 2, 4, 8, 16, 32].contains(denominator) { throw ToolFailure("denominator must be 1, 2, 4, 8, 16 or 32") }
+                var changes = try await session.project().timeSignatures
+                let old = changes.first?.signature ?? TimeSignature(4, 4)
+                let first = TimeSignatureChange(tick: 0, signature: TimeSignature(numerator ?? old.numerator, denominator ?? old.denominator))
+                if changes.first?.tick == 0 { changes[0] = first } else { changes.insert(first, at: 0) }
+                receipt = try await session.receipt(.setTimeSignatures(changes: changes))
+            }
+            return receipt
         })
 
         tools.append(Tool(

@@ -44,21 +44,31 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var airBlock: Int
     /// How much the Drone's mod oscillators move the drone, the pad and the high layer: 0 none, 1 the most.
     public var motion: Double
+    /// A second, lower and softer sign on the exhale (a fourth under the inhale note, the fifth of the key).
+    public var exhale: Bool
+    /// How big the room is: 0 only the Space reverb; more sends the layers to a long Hall reverb and to a Tape echo
+    /// bus with its own reverb. Default 0.7.
+    public var space: Double
+    /// Breaths between the flute phrases (two or three long notes from the chord, on the exhale); 0 leaves it out.
+    public var flute: Int
 
     public init(name: String, seed: UInt64, tempi: [Double] = [40, 45, 50, 55], beatsPerBreath: Int = 6, breaths: Int = 188,
                 key: String? = nil, mode: String? = nil, progression: [Int]? = nil, chords: Int = 2, breathsPerChord: Int = 4,
                 addNinth: Bool? = nil, sign: String? = nil, signEvery: Int = 1, signOctave: Int? = nil, signLevel: Double = 0,
-                introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16, motion: Double = 0.6) {
+                introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16, motion: Double = 0.6,
+                exhale: Bool = false, space: Double = 0.7, flute: Int = 0) {
         self.name = name; self.seed = seed; self.tempi = tempi; self.beatsPerBreath = beatsPerBreath; self.breaths = breaths
         self.key = key; self.mode = mode; self.progression = progression; self.chords = chords; self.breathsPerChord = breathsPerChord
         self.addNinth = addNinth; self.sign = sign; self.signEvery = signEvery; self.signOctave = signOctave; self.signLevel = signLevel
         self.introBreaths = introBreaths; self.outroBreaths = outroBreaths; self.airBlock = airBlock
         self.motion = motion
+        self.exhale = exhale; self.space = space; self.flute = flute
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, seed, tempi, beatsPerBreath, breaths, key, mode, progression, chords, breathsPerChord, addNinth
         case sign, signEvery, signOctave, signLevel, introBreaths, outroBreaths, airBlock, motion
+        case exhale, space, flute
     }
 
     /// Every field but `name` and `seed` may be left out of a JSON recipe.
@@ -82,6 +92,9 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
         introBreaths = try c.decodeIfPresent(Int.self, forKey: .introBreaths) ?? d.introBreaths
         outroBreaths = try c.decodeIfPresent(Int.self, forKey: .outroBreaths) ?? d.outroBreaths
         airBlock = try c.decodeIfPresent(Int.self, forKey: .airBlock) ?? d.airBlock
+        exhale = try c.decodeIfPresent(Bool.self, forKey: .exhale) ?? d.exhale
+        space = try c.decodeIfPresent(Double.self, forKey: .space) ?? d.space
+        flute = try c.decodeIfPresent(Int.self, forKey: .flute) ?? d.flute
         motion = try c.decodeIfPresent(Double.self, forKey: .motion) ?? d.motion
     }
 }
@@ -130,6 +143,8 @@ public enum Meditation {
         guard (2...4).contains(r.chords) else { throw Failure("chords must be 2 to 4") }
         guard (0...1).contains(r.motion) else { throw Failure("motion must be 0 to 1") }
         guard (-24...12).contains(r.signLevel) else { throw Failure("signLevel must be -24 to 12 dB") }
+        guard (0...1).contains(r.space) else { throw Failure("space must be 0 to 1") }
+        guard r.flute == 0 || (4...64).contains(r.flute) else { throw Failure("flute must be 0 (none) or 4 to 64 breaths") }
         r.introBreaths = max(0, min(r.introBreaths, r.breaths / 4))
         r.outroBreaths = max(1, min(r.outroBreaths, r.breaths / 4))
         r.airBlock = max(0, r.airBlock)
@@ -180,7 +195,9 @@ public enum Meditation {
 
         var project = Project(name: r.name, sampleRate: 44_100)
         project.tempoMap = TempoMap(bpm: r.tempi[0])
-        project.timeSignatures = [TimeSignatureChange(tick: 0, signature: TimeSignature(r.beatsPerBreath, 4))]
+        // One bar for the inhale and one for the exhale (3/4 at 6 beats per breath), as a breathing app counts them.
+        let barBeats = r.beatsPerBreath % 2 == 0 ? r.beatsPerBreath / 2 : r.beatsPerBreath
+        project.timeSignatures = [TimeSignatureChange(tick: 0, signature: TimeSignature(barBeats, 4))]
         project.randomSeed = UInt32(truncatingIfNeeded: r.seed)
         // Every ID from the seed too, so the same recipe writes the same files.
         project.ports = project.ports.map { var p = $0; p.id = PortID(uuid()); return p }
@@ -233,6 +250,33 @@ public enum Meditation {
         let spaceID = TrackID(uuid())
         let space = Track(id: spaceID, name: "Space", kind: .returnTrack, colorIndex: 9, volumeDb: 1,
                           devices: [slot("reverb", ["size": 0.92, "damping": 0.62, "lowCut": 140, "highCut": 6_500, "mix": 1])])
+        // A bigger room with `space`: a long, dark hall, and a tape echo on the beat with a reverb of its own.
+        // The IDs come from a source of their own, so the other tracks of a seed keep theirs.
+        var roomIDs = SeededRandom(r.seed ^ 0x726F_6F6D)
+        let hallID = TrackID(roomIDs.uuid()), tapeID = TrackID(roomIDs.uuid())
+        let roomOffset = r.space > 0 ? 20 * log10(r.space / 0.7) : -60
+        /// Sends to the Space, and with `space` also to the Hall and the Tape, at levels for space 0.7.
+        func sends(space s: Double, hall: Double, tape: Double) -> [Send] {
+            var list = [Send(target: spaceID, levelDb: s)]
+            if r.space > 0 {
+                list.append(Send(target: hallID, levelDb: max(-60, hall + roomOffset)))
+                list.append(Send(target: tapeID, levelDb: max(-60, tape + roomOffset)))
+            }
+            return list
+        }
+        var roomTracks: [Track] = []
+        if r.space > 0 {
+            var hall = Track(id: hallID, name: "Hall", kind: .returnTrack, colorIndex: 10, volumeDb: -2,
+                             devices: [slot("reverb", ["preDelayMs": 80, "size": 0.98, "damping": 0.72, "lowCut": 220, "highCut": 4_800, "mix": 1])])
+            hall.devices = hall.devices.map { var d = $0; d.id = DeviceID(roomIDs.uuid()); return d }
+            var tape = Track(id: tapeID, name: "Tape", kind: .returnTrack, colorIndex: 11, volumeDb: -5, devices: [
+                slot("tapeEcho", ["timeMsSync": 1, "timeMsDivision": Double(NoteDivision.index("1/2.")), "feedback": 0.55,
+                                  "wow": 0.35, "flutter": 0.2, "tone": 2_800, "lowCut": 250, "drive": 0.25, "spread": 0.6, "mix": 1]),
+                slot("reverb", ["size": 0.85, "damping": 0.6, "lowCut": 200, "highCut": 6_000, "mix": 0.45]),
+            ])
+            tape.devices = tape.devices.map { var d = $0; d.id = DeviceID(roomIDs.uuid()); return d }
+            roomTracks = [hall, tape]
+        }
 
         // Drone: the root, low, the whole piece, with its fifth inside the sound.
         let bodyEnd = total - Int64(r.outroBreaths) * breath
@@ -254,7 +298,7 @@ public enum Meditation {
         let droneEnd = total - breath * 2
         let droneTrack = Track(id: TrackID(uuid()), name: "Drone", kind: .midi, colorIndex: 4, volumeDb: -4,
                                clips: [clip("Drone", [note(0, droneEnd, droneBase, 90), note(0, droneEnd, droneBase + 12, 70)])],
-                               devices: [drone], sends: [Send(target: spaceID, levelDb: -14)])
+                               devices: [drone], sends: sends(space: -14, hall: -18, tape: -40))
 
         // Pad: the chord loop, each chord for `breathsPerChord` breaths, voiced close to the one before.
         let segment = Int64(r.breathsPerChord) * breath
@@ -299,7 +343,7 @@ public enum Meditation {
             at += step
         }
         var padTrack = Track(id: TrackID(uuid()), name: "Pad", kind: .midi, colorIndex: 6, volumeDb: -5,
-                             clips: [clip("Chords", padNotes)], devices: [pad], sends: [Send(target: spaceID, levelDb: -6)])
+                             clips: [clip("Chords", padNotes)], devices: [pad], sends: sends(space: -6, hall: -10, tape: -22))
         padTrack.automation = [AutomationLane(id: LaneID(uuid()), target: ParameterAddress(node: pad.id.rawValue, parameter: "cutoff"), points: cutoffPoints)]
 
         // Air: a high fifth and ninth that come and go in blocks: the second texture change.
@@ -332,7 +376,7 @@ public enum Meditation {
             (3, "A", "Cutoff", 0.15), (3, "B", "M1 Rate", 0.4),
         ])) { $1 })
         let airTrack = Track(id: TrackID(uuid()), name: "Air", kind: .midi, colorIndex: 7, volumeDb: -11,
-                             clips: [clip("Air", airNotes)], devices: [air], sends: [Send(target: spaceID, levelDb: -2)])
+                             clips: [clip("Air", airNotes)], devices: [air], sends: sends(space: -2, hall: -6, tape: -12))
 
         // Sign: the breath. One soft strike on the first beat of the inhale, every one or two breaths, always the
         // same pitch and nearly the same strength.
@@ -342,8 +386,14 @@ public enum Meditation {
         let signPitch = 12 * (octave + 1) + root
         var signNotes: [MIDINote] = []
         var b = 0
+        var exhaleRng = SeededRandom(r.seed ^ 0x6578_6861_6C65)
+        let half = Int64(r.beatsPerBreath / 2) * Tick.perQuarter
         while b < r.breaths - 1 {
             signNotes.append(note(Int64(b) * breath, Tick.perQuarter, signPitch, 84 + rng.int(5)))
+            // The exhale: a fourth lower and softer, on the first beat of the second bar.
+            if r.exhale, r.beatsPerBreath % 2 == 0 {
+                signNotes.append(note(Int64(b) * breath + half, Tick.perQuarter, signPitch - 5, 72 + exhaleRng.int(5)))
+            }
             b += r.signEvery
         }
         let ring = min(30, max(3, breathSec * Double(r.signEvery) * 1.3))
@@ -354,7 +404,7 @@ public enum Meditation {
         // The bright signs sound louder at the same level: the chime 6 dB and the tine 4 dB under the bowl and the gong.
         let brightTrim = [0.0, 0.0, -6.0, -4.0][type]
         let signTrack = Track(id: TrackID(uuid()), name: "Breath", kind: .midi, colorIndex: 2, volumeDb: -4 + brightTrim + r.signLevel,
-                              clips: [clip("Sign", signNotes)], devices: [bell], sends: [Send(target: spaceID, levelDb: -11)])
+                              clips: [clip("Sign", signNotes)], devices: [bell], sends: sends(space: -11, hall: -16, tape: -12))
 
         // The fade-in: the tracks rise over the intro (the sign is there from the first breath, as the clock).
         let intro = Int64(r.introBreaths) * breath
@@ -364,9 +414,48 @@ public enum Meditation {
                                       points: [AutomationPoint(tick: 0, value: -40, curve: .easeOut), AutomationPoint(tick: Tick(intro), value: track.volumeDb)])
             track.automation.append(lane)
         }
+        // Flute: now and then a phrase of two or three long notes from the chord of the moment, high, on the exhale.
+        // A built-in Drone with breath noise and a slow attack; a flute preset of a plugin synth fits the same notes.
+        var fluteTracks: [Track] = []
+        if r.flute > 0 {
+            var fluteRng = SeededRandom(r.seed ^ 0x666C_7574_65)
+            var fluteNotes: [MIDINote] = []
+            var fb = r.introBreaths + max(2, r.flute / 2)
+            while fb + 5 < r.breaths - r.outroBreaths {
+                let d = r.progression![(fb / r.breathsPerChord) % r.progression!.count]
+                let tones = [d, d + 2, d + 4, d + 1].map { t -> Int in
+                    var p = degree(t, base: 60 + root)
+                    while p < 72 { p += 12 }
+                    while p > 86 { p -= 12 }
+                    return p
+                }.sorted()
+                var i = fluteRng.int(tones.count)
+                var at = Int64(fb) * breath + half
+                let count = 2 + fluteRng.int(2)
+                for n in 0..<count {
+                    let beats = n == count - 1 ? 6 + fluteRng.int(4) : 3 + fluteRng.int(3)
+                    let length = Int64(beats) * Tick.perQuarter
+                    fluteNotes.append(note(at, length - 120, tones[i], 64 + fluteRng.int(10)))
+                    at += length
+                    // The next note is a neighbour in the chord, so the line moves by small steps.
+                    i = max(0, min(tones.count - 1, i + (fluteRng.int(2) == 0 ? -1 : 1)))
+                }
+                fb += r.flute + fluteRng.int(r.flute / 2 + 1) - r.flute / 4
+            }
+            let flute = slot("drone", [
+                "shape": 0, "unison": 1, "detune": 3, "spread": 0.3, "sub": 0, "fifth": 0, "octave": 0, "shimmer": 0,
+                "noise": 0.18, "cutoff": 2_600, "resonance": 0.2, "keyTrack": 0.5, "attack": 450, "decay": 1_500,
+                "sustain": 0.85, "release": 1_800, "drift": 0.15, "velocity": 0.5, "volume": -8,
+            ], name: "Flute")
+            var fluteTrack = Track(id: TrackID(roomIDs.uuid()), name: "Flute", kind: .midi, colorIndex: 4, volumeDb: -12,
+                                   clips: [clip("Flute", fluteNotes)], devices: [flute], sends: sends(space: -6, hall: -8, tape: -6))
+            fluteTrack.devices = fluteTrack.devices.map { var dv = $0; dv.id = DeviceID(roomIDs.uuid()); return dv }
+            fluteTracks = [fluteTrack]
+        }
+
         var droneT = droneTrack, airT = airTrack
         fadeIn(&droneT); fadeIn(&padTrack); fadeIn(&airT)
-        project.tracks = [droneT, padTrack, airT, signTrack, space]
+        project.tracks = [droneT, padTrack, airT] + fluteTracks + [signTrack, space] + roomTracks
 
         // The master: a low cut, a little less of the bright band the ear watches, and a limiter last, ready for
         // the final loudness at export.

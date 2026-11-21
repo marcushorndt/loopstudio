@@ -593,6 +593,7 @@ public enum StandardTools {
              .placeClip(track: TrackID(uuid(7)), clip: .midi(MIDIClip.arrangement(id: ClipID(uuid(4)), start: 7680, length: 15360,
                                                                                   notes: [MIDINote(tick: 0, length: 480, pitch: 36)])))),
             ("setTempoPoints", .setTempoPoints(points: [TempoPoint(tick: 0, bpm: 100, ramp: true), TempoPoint(tick: 15360, bpm: 128)])),
+            ("setTimeSignatures (the meter; the first change at tick 0)", .setTimeSignatures(changes: [TimeSignatureChange(tick: 0, signature: TimeSignature(3, 4))])),
             ("setLoop", .setLoop(loop: LoopRegion(start: 0, end: 15360))),
             ("setRandomSeed", .setRandomSeed(seed: 7)),
             ("setDefaultFade", .setDefaultFade(ms: 5)),

@@ -149,6 +149,10 @@ struct TransportBar: View {
     @Environment(AppModel.self) private var model
     @State private var bpmText = ""
     @FocusState private var bpmFocus: Bool
+    @State private var numeratorText = ""
+    @State private var denominatorText = ""
+    @FocusState private var numeratorFocus: Bool
+    @FocusState private var denominatorFocus: Bool
 
     var body: some View {
         HStack(spacing: 14) {
@@ -208,7 +212,7 @@ struct TransportBar: View {
 
             if model.midiClockInUID != nil { externalClockLight }
 
-            Text("4 / 4").font(.system(.body, design: .monospaced)).foregroundStyle(Theme.dim)
+            meterField
 
             TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !model.transportPlaying)) { _ in
                 VStack(alignment: .leading, spacing: 0) {
@@ -281,6 +285,46 @@ struct TransportBar: View {
                 .hint(live ? "External MIDI clock: \(clock?.bpm.map { String(format: "%.2f BPM", $0) } ?? "measuring"), \(clock?.running == true ? "running" : "stopped"). Turn it off in Settings > Audio."
                       : "External MIDI clock chosen in Settings > Audio, but no clock comes in.")
         }
+    }
+
+    /// The meter at the song start: two fields, beats per bar and the note value. Type a number, or drag up and down.
+    private var meterField: some View {
+        let sig = model.project.timeSignatures.first?.signature ?? TimeSignature(4, 4)
+        let values = [1, 2, 4, 8, 16, 32]
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
+                TextField("", text: $numeratorText)
+                    .textFieldStyle(.plain).multilineTextAlignment(.trailing)
+                    .font(.system(size: 22, weight: .medium, design: .monospaced)).frame(width: 30)
+                    .focused($numeratorFocus)
+                    .onSubmit { if let v = Int(numeratorText) { model.setTimeSignature(numerator: v) }; numeratorFocus = false }
+                    .dragsValue(focus: $numeratorFocus, pixelsPerStep: 8) { n, _ in
+                        model.setTimeSignature(numerator: (model.project.timeSignatures.first?.signature.numerator ?? 4) + n)
+                    }
+                Text("/").font(.system(size: 22, weight: .medium, design: .monospaced)).foregroundStyle(Theme.dim)
+                TextField("", text: $denominatorText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 22, weight: .medium, design: .monospaced)).frame(width: 30)
+                    .focused($denominatorFocus)
+                    .onSubmit {
+                        if let v = Int(denominatorText), values.contains(v) { model.setTimeSignature(denominator: v) }
+                        denominatorText = "\(model.project.timeSignatures.first?.signature.denominator ?? 4)"
+                        denominatorFocus = false
+                    }
+                    // The note value steps through 1, 2, 4, 8, 16 and 32.
+                    .dragsValue(focus: $denominatorFocus, pixelsPerStep: 14) { n, _ in
+                        let i = values.firstIndex(of: model.project.timeSignatures.first?.signature.denominator ?? 4) ?? 2
+                        model.setTimeSignature(denominator: values[min(values.count - 1, max(0, i + n))])
+                    }
+            }
+            .onAppear { numeratorText = "\(sig.numerator)"; denominatorText = "\(sig.denominator)" }
+            .onChange(of: sig) { _, s in
+                if !numeratorFocus { numeratorText = "\(s.numerator)" }
+                if !denominatorFocus { denominatorText = "\(s.denominator)" }
+            }
+            Text("METER").font(.system(size: 10)).foregroundStyle(Theme.dim)
+        }
+        .hint("Time signature at the song start. Click a number to type it, or drag up or down. The note value steps through 1, 2, 4, 8, 16 and 32.")
     }
 
     private var tempoField: some View {

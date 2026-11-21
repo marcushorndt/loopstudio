@@ -191,6 +191,8 @@ public enum ReadBack {
             pair("\(a.trackName(t)) › automation \(target)", nil, "\(points.count) points")
         case .setTempoPoints:
             pair("tempo", b.tempo, a.tempo)
+        case .setTimeSignatures:
+            pair("time signature", b.meter, a.meter)
         case .setLoop:
             pair("loop", b.loop, a.loop)
         case .setLaunches(let launches):
@@ -311,6 +313,10 @@ public enum ReadBack {
             return ClipInfo(path: place, name: name, detail: detail, loop: ReadBack.onOff(loop), notes: "\(notes) notes")
         }
         var tempo: String? { String(format: "%.1f bpm", p.tempoMap.bpm(at: 0)) }
+        var meter: String? {
+            p.timeSignatures.map { c in "\(c.signature.numerator)/\(c.signature.denominator)" + (c.tick == 0 ? "" : " at \(c.tick.rawValue)") }
+                .joined(separator: ", ")
+        }
         var loop: String? {
             guard let l = p.loop else { return "off" }
             return "\(ReadBack.ticks(l.start)) to \(ReadBack.ticks(l.end))\(l.enabled ? "" : " (off)")"

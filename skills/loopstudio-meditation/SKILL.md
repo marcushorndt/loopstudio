@@ -15,12 +15,14 @@ principles, which hold for every piece, and the blueprint, which makes one piece
 A breath practice piece has one job: it keeps the listener's attention on the breath. Everything in the
 piece either helps that job or stays out of the way. Each principle below follows from that job.
 
-1. **The breath is the clock.** One bar is one breath cycle: half the beats in, half out. The yogasphere app
-   uses 6 beats (3 in, 3 out) at 40, 45, 50 or 55 BPM, so one breath is 9 s at 40 BPM and 6.5 s at 55 BPM.
+1. **The breath is the clock.** One breath cycle is two bars: one bar in, one bar out. The yogasphere app
+   counts a 3/4 bar per half breath: 6 beats (3 in, 3 out) at 40, 45, 50 or 55 BPM, so one breath is 9 s at
+   40 BPM and 6.5 s at 55 BPM. The composer writes the meter as 3/4.
    Nothing in the piece changes faster than a half breath. There are no rhythms, no drums, no arpeggios.
 2. **One sign marks the breath.** A soft bell (a bowl, a gong, a chime or a soft tine) sounds on the first
    beat of the inhale, every breath or every second breath. It has the same pitch and nearly the same
-   strength each time. The listener can predict it, so it guides and does not surprise.
+   strength each time. With `exhale`, a second, lower and softer note (a fourth under the first) marks the
+   exhale on the first beat of the second bar. The listener can predict it, so it guides and does not surprise.
 3. **The harmony stays.** A drone holds the root for the whole piece. Over it, a loop of two chords (four at
    most) repeats. A chord changes only at the start of a breath and holds for several breaths. Chords share
    tones and move little. There is no dominant chord and no leading tone, so nothing pulls toward an end.
@@ -58,6 +60,9 @@ from the seed:
 | breathsPerChord | 4 | How long each chord holds. |
 | sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
 | motion | 0.6 | How much the mod oscillators move the Drone, Pad and Air: 0 none, 1 the most. The notes stay the same. |
+| exhale | false | A second sign on the exhale, a fourth lower and softer. False: one sign per breath, on the inhale. |
+| space | 0.7 | How big the room is, 0 to 1. 0: only the Space reverb. More: the layers also send to Hall (a long, dark reverb) and to Tape (a tape echo on a dotted half note, with its own reverb). |
+| flute | 0 | Breaths between flute phrases, 4 to 64; 0 leaves the flute out. A phrase is two or three long notes from the chord, high, starting on the exhale. A flute preset of a plugin synth can play the same notes (section 3b). |
 | signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 5 LU under the mix: clear, not loud. The bright signs start lower (chime 6 dB, tine 4 dB under the bowl and the gong), because they sound louder at the same level. |
 | introBreaths, outroBreaths | 4, 6 | The fades. |
 | airBlock | 16 | The high layer comes and goes in blocks of this many breaths; 0 leaves it out. |

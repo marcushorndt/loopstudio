@@ -622,17 +622,50 @@ public enum BuiltInInstruments {
             EffectParam("tune", "Tune", -24, 24, 0, unit: "st"),
             EffectParam("velocity", "Velocity", 0, 1, 0.3),
             EffectParam("volume", "Volume", -24, 12, -8, unit: "dB"),
-        ], isInstrument: true)
+        ] + droneModParams, isInstrument: true)
         s.params[1].step = 1
+        for i in s.params.indices where s.params[i].key.hasSuffix("Shape") && s.params[i].key.hasPrefix("m") { s.params[i].rotary = true }
         s.groups = [
             EffectGroup("Oscillators", ["shape", "unison", "detune", "spread"]),
             EffectGroup("Layers", ["sub", "fifth", "shimmer", "noise"]),
             EffectGroup("Filter", ["cutoff", "resonance", "keyTrack"]),
             EffectGroup("Envelope", ["attack", "decay", "sustain", "release"], row: 1),
-            EffectGroup("Motion", ["motionRate", "motionFilter", "motionLevel", "drift"], row: 1),
+            EffectGroup("Motion", ["motionRate", "motionFilter", "motionLevel", "drift", "modVoices"], row: 1),
             EffectGroup("Output", ["tune", "velocity", "volume"], row: 1),
+            // The app draws these three in its own Drone panel, beside a patch view.
+            EffectGroup("Mod 1", ["m1Rate", "m1Shape", "m1DestA", "m1AmtA", "m1DestB", "m1AmtB"]),
+            EffectGroup("Mod 2", ["m2Rate", "m2Shape", "m2DestA", "m2AmtA", "m2DestB", "m2AmtB"], row: 1),
+            EffectGroup("Mod 3", ["m3Rate", "m3Shape", "m3DestA", "m3AmtA", "m3DestB", "m3AmtB"]),
         ]
         return s
+    }()
+
+    /// What a mod oscillator of the Drone can move, in the order of its Dest choice. The last six are the other mod
+    /// oscillators: one oscillator speeds up, slows down, deepens or calms another, as in a modular patch.
+    public static let droneModTargets = ["Off", "Cutoff", "Level", "Pitch", "Detune", "Shape", "Pan", "Sub", "Fifth",
+                                         "Octave", "Breath", "Resonance", "M1 Rate", "M2 Rate", "M3 Rate",
+                                         "M1 Depth", "M2 Depth", "M3 Depth"]
+    /// The shapes of a mod oscillator: Drift glides between random values, Step jumps between them (softened).
+    public static let droneModShapes = ["Sine", "Triangle", "Drift", "Step"]
+
+    /// Three free-running mod oscillators, each with two destinations. They run on, whatever the notes do, so
+    /// a chord change does not restart the motion. Voices reads each voice at its own phase.
+    static let droneModParams: [EffectParam] = {
+        let rates = [0.05, 0.013, 0.21]
+        var list: [EffectParam] = []
+        for i in 1...3 {
+            list += [
+                EffectParam("m\(i)Rate", "Rate", 0.002, 4, rates[i - 1], unit: "Hz", log: true),
+                EffectParam("m\(i)Shape", "Shape", 0, 3, i == 2 ? 2 : 0, choices: droneModShapes),
+                EffectParam("m\(i)DestA", "Dest A", 0, Double(droneModTargets.count - 1), 0, choices: droneModTargets),
+                EffectParam("m\(i)AmtA", "Amount A", -1, 1, 0),
+                EffectParam("m\(i)DestB", "Dest B", 0, Double(droneModTargets.count - 1), 0, choices: droneModTargets),
+                EffectParam("m\(i)AmtB", "Amount B", -1, 1, 0),
+            ]
+        }
+        // How far apart the voices of a chord read the Sine and Triangle oscillators: 0 all together.
+        list.append(EffectParam("modVoices", "Spread", 0, 1, 0.5))
+        return list
     }()
 
     /// A struck instrument from decaying partials: a singing bowl, a gong, a chime or a soft tine. A note rings

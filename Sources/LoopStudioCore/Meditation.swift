@@ -42,20 +42,23 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var outroBreaths: Int
     /// A high layer that comes and goes in blocks of this many breaths (0: no high layer).
     public var airBlock: Int
+    /// How much the Drone's mod oscillators move the drone, the pad and the high layer: 0 none, 1 the most.
+    public var motion: Double
 
     public init(name: String, seed: UInt64, tempi: [Double] = [40, 45, 50, 55], beatsPerBreath: Int = 6, breaths: Int = 188,
                 key: String? = nil, mode: String? = nil, progression: [Int]? = nil, chords: Int = 2, breathsPerChord: Int = 4,
                 addNinth: Bool? = nil, sign: String? = nil, signEvery: Int = 1, signOctave: Int? = nil, signLevel: Double = 0,
-                introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16) {
+                introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16, motion: Double = 0.6) {
         self.name = name; self.seed = seed; self.tempi = tempi; self.beatsPerBreath = beatsPerBreath; self.breaths = breaths
         self.key = key; self.mode = mode; self.progression = progression; self.chords = chords; self.breathsPerChord = breathsPerChord
         self.addNinth = addNinth; self.sign = sign; self.signEvery = signEvery; self.signOctave = signOctave; self.signLevel = signLevel
         self.introBreaths = introBreaths; self.outroBreaths = outroBreaths; self.airBlock = airBlock
+        self.motion = motion
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, seed, tempi, beatsPerBreath, breaths, key, mode, progression, chords, breathsPerChord, addNinth
-        case sign, signEvery, signOctave, signLevel, introBreaths, outroBreaths, airBlock
+        case sign, signEvery, signOctave, signLevel, introBreaths, outroBreaths, airBlock, motion
     }
 
     /// Every field but `name` and `seed` may be left out of a JSON recipe.
@@ -79,6 +82,7 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
         introBreaths = try c.decodeIfPresent(Int.self, forKey: .introBreaths) ?? d.introBreaths
         outroBreaths = try c.decodeIfPresent(Int.self, forKey: .outroBreaths) ?? d.outroBreaths
         airBlock = try c.decodeIfPresent(Int.self, forKey: .airBlock) ?? d.airBlock
+        motion = try c.decodeIfPresent(Double.self, forKey: .motion) ?? d.motion
     }
 }
 
@@ -124,6 +128,7 @@ public enum Meditation {
         guard (1...2).contains(r.signEvery) else { throw Failure("signEvery must be 1 or 2") }
         guard (1...64).contains(r.breathsPerChord) else { throw Failure("breathsPerChord must be 1 to 64") }
         guard (2...4).contains(r.chords) else { throw Failure("chords must be 2 to 4") }
+        guard (0...1).contains(r.motion) else { throw Failure("motion must be 0 to 1") }
         guard (-24...12).contains(r.signLevel) else { throw Failure("signLevel must be -24 to 12 dB") }
         r.introBreaths = max(0, min(r.introBreaths, r.breaths / 4))
         r.outroBreaths = max(1, min(r.outroBreaths, r.breaths / 4))
@@ -201,6 +206,29 @@ public enum Meditation {
             return base + scale[((i % 7) + 7) % 7] + 12 * Int((Double(i) / 7).rounded(.down))
         }
 
+        // The mod oscillators: a patch per layer, scaled by `motion`. Their rates and amounts vary a little with the
+        // seed, from a random source of their own, so the other choices of a seed stay as they were.
+        var modRng = SeededRandom(r.seed ^ 0x6D6F_7469_6F6E)
+        let targets = BuiltInInstruments.droneModTargets
+        /// Routes as (oscillator 1-3, slot "A" or "B", destination name, amount); rates in Hz; shapes by name.
+        func patch(_ base: [String: Double], rates: [Double], shapes: [String], spread: Double,
+                   _ routes: [(Int, String, String, Double)]) -> [String: Double] {
+            guard r.motion > 0 else { return base }
+            var p = base
+            for i in 0..<3 {
+                p["m\(i + 1)Rate"] = rates[i] * (0.75 + 0.5 * modRng.double())
+                p["m\(i + 1)Shape"] = Double(BuiltInInstruments.droneModShapes.firstIndex(of: shapes[i]) ?? 0)
+            }
+            for (osc, slotName, dest, amount) in routes {
+                p["m\(osc)Dest\(slotName)"] = Double(targets.firstIndex(of: dest)!)
+                // Routes between oscillators keep their amount; the sound routes follow `motion`.
+                let scale = dest.hasPrefix("M") ? 1 : r.motion / 0.6
+                p["m\(osc)Amt\(slotName)"] = min(1, max(-1, amount * scale * (0.8 + 0.4 * modRng.double())))
+            }
+            p["modVoices"] = spread
+            return p
+        }
+
         // The space: one shared reverb, long and dark.
         let spaceID = TrackID(uuid())
         let space = Track(id: spaceID, name: "Space", kind: .returnTrack, colorIndex: 9, volumeDb: 1,
@@ -214,7 +242,12 @@ public enum Meditation {
             "cutoff": 650, "resonance": 0.1, "keyTrack": 0.3, "attack": min(20_000, breathSec * 1000 * 1.2), "decay": 4_000,
             "sustain": 0.9, "release": min(30_000, breathSec * 1000 * 2), "motionRate": 0.03, "motionFilter": 0.35,
             "motionLevel": 0.12, "drift": 0.4, "velocity": 0, "volume": -6,
-        ])
+        ].merging(patch([:], rates: [0.021, 0.009, 0.13], shapes: ["Sine", "Drift", "Sine"], spread: 0.3, [
+            // The filter breathes slowly, the octave layer swells, the picture sways; M3 makes M1 uneven.
+            (1, "A", "Cutoff", 0.18), (1, "B", "Detune", 0.4),
+            (2, "A", "Octave", 0.3), (2, "B", "M3 Depth", 0.6),
+            (3, "A", "Pan", 0.25), (3, "B", "M1 Rate", 0.35),
+        ])) { $1 })
         let droneEnd = total - breath * 2
         let droneTrack = Track(id: TrackID(uuid()), name: "Drone", kind: .midi, colorIndex: 4, volumeDb: -4,
                                clips: [clip("Drone", [note(0, droneEnd, droneBase, 90), note(0, droneEnd, droneBase + 12, 70)])],
@@ -244,7 +277,12 @@ public enum Meditation {
             "cutoff": 1_300, "resonance": 0.12, "keyTrack": 0.4, "attack": min(20_000, breathSec * 1000 * 0.8), "decay": 3_000,
             "sustain": 0.85, "release": min(30_000, breathSec * 1000 * 1.1), "motionRate": 0.05, "motionFilter": 0.3,
             "motionLevel": 0.15, "drift": 0.3, "velocity": 0.2, "volume": -8,
-        ])
+        ].merging(patch([:], rates: [0.034, 0.011, 0.17], shapes: ["Sine", "Drift", "Triangle"], spread: 0.7, [
+            // The colour of each chord tone moves on its own: shape, detune and level, never the pitch.
+            (1, "A", "Shape", 0.22), (1, "B", "Cutoff", 0.12),
+            (2, "A", "Detune", 0.5), (2, "B", "M1 Rate", 0.5),
+            (3, "A", "Level", -0.18), (3, "B", "M2 Depth", 0.4),
+        ])) { $1 })
         // The development: the pad's filter opens and closes over minutes, never more than a little at a time.
         var cutoffPoints: [AutomationPoint] = []
         var level = 1.0
@@ -280,7 +318,12 @@ public enum Meditation {
             "cutoff": 3_200, "resonance": 0.05, "keyTrack": 0, "attack": min(20_000, breathSec * 1000 * 2), "decay": 3_000,
             "sustain": 0.8, "release": min(30_000, breathSec * 1000 * 2), "motionRate": 0.04, "motionFilter": 0.2,
             "motionLevel": 0.3, "drift": 0.25, "velocity": 0, "volume": -10,
-        ])
+        ].merging(patch([:], rates: [0.027, 0.015, 0.09], shapes: ["Triangle", "Drift", "Sine"], spread: 1, [
+            // The high layer drifts across the picture and in and out of the breath noise.
+            (1, "A", "Pan", 0.6), (1, "B", "Breath", 0.25),
+            (2, "A", "Level", 0.3), (2, "B", "Octave", 0.3),
+            (3, "A", "Cutoff", 0.15), (3, "B", "M1 Rate", 0.4),
+        ])) { $1 })
         let airTrack = Track(id: TrackID(uuid()), name: "Air", kind: .midi, colorIndex: 7, volumeDb: -11,
                              clips: [clip("Air", airNotes)], devices: [air], sends: [Send(target: spaceID, levelDb: -2)])
 

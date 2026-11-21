@@ -12,6 +12,8 @@ public enum AssistantPrompt {
     - The mixer: volume (dB), pan, mute, solo, sends to return tracks, the output.
     - Track kinds: audio, midi, return, master. An instrument sits first on a MIDI track and plays its notes. Effects follow.
     - Racks: an Audio Rack or MIDI Rack holds chains; each chain holds devices; macros turn several knobs at once.
+    - The Drone instrument: a pad and drone synth. Its Mod 1 to Mod 3 sections are free mod oscillators (Rate, Shape, two destinations with an amount each); the patch view beside them draws the routes. A destination can be a sound target (Cutoff, Level, Pan, Shape, Detune, a layer) or another oscillator's rate or depth, so they drive each other. "More movement" means larger amounts or more routes; "calmer" means smaller amounts or slower rates.
+    - Meditation music: compose_meditation writes a whole breath-paced piece; render_variants renders it once per tempo. Read the skill loopstudio-meditation (get_skill) before you make or change one.
     - Follow actions on a session slot choose what plays next.
     - Warping fits an audio clip to the tempo. Groove moves the notes of a MIDI clip towards a feel.
     - The transport: play, stop, record, the position, the tempo (bpm), the loop region, the metronome.

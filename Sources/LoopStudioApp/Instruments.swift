@@ -123,6 +123,7 @@ struct InstrumentView: View {
         case "acid": AcidBassView(track: track, device: device, spec: spec)
         case "drum808": Drum808View(track: track, device: device, spec: spec)
         case "dx7": DX7View(track: track, device: device, spec: spec)
+        case "drone": DroneView(track: track, device: device, spec: spec)
         default:
             if !spec.groups.isEmpty {
                 GroupedKnobs(track: track, device: device, spec: spec)
@@ -353,5 +354,106 @@ extension AppModel {
         var names: [Int: String] = [:]
         for pad in BuiltInInstruments.drumPads { for note in pad.notes { names[Int(note)] = pad.name } }
         return names
+    }
+}
+
+// MARK: Drone
+
+/// The Drone: the sound groups on the left, the three mod oscillators and their patch view on the right.
+struct DroneView: View {
+    let track: Track
+    let device: DeviceSlot
+    let spec: EffectSpec
+
+    private func section(_ title: String) -> some View {
+        let keys = spec.groups.first { $0.title == title }?.keys ?? []
+        return KnobSection(title: title) {
+            ForEach(keys, id: \.self) { ParamKnob(track: track, device: device, spec: spec, key: $0) }
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: groupGap) {
+            VStack(alignment: .leading, spacing: groupGap) {
+                HStack(alignment: .top, spacing: groupGap) { section("Oscillators"); section("Layers"); section("Filter"); section("Mod 1") }
+                HStack(alignment: .top, spacing: groupGap) { section("Envelope"); section("Motion"); section("Output"); section("Mod 2") }
+            }
+            VStack(alignment: .leading, spacing: groupGap) {
+                section("Mod 3")
+                DronePatchView(device: device)
+                    .frame(height: DeviceLayout.sectionHeight)
+                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line.opacity(0.7), lineWidth: 1))
+                    .hint("The patch: M1 to M3 move as they sound. A line runs to each destination, thicker for more amount, dashed for a negative one. A curve between oscillators drives a rate or a depth.")
+            }
+        }
+    }
+}
+
+/// The three mod oscillators as moving dots and their routes as lines: to a sound destination on the right,
+/// or to another oscillator (its rate or depth) as a curve on the left.
+struct DronePatchView: View {
+    @Environment(AppModel.self) private var model
+    let device: DeviceSlot
+
+    private func p(_ key: String, _ def: Double) -> Double { device.params[key] ?? def }
+
+    var body: some View {
+        let synth = model.engine.builtInInstrument(device.id)
+        let targets = BuiltInInstruments.droneModTargets
+        // Every route that does something: source oscillator, destination index, amount.
+        let routes: [(Int, Int, Double)] = (0..<3).flatMap { i in
+            ["A", "B"].compactMap { r -> (Int, Int, Double)? in
+                let d = Int(p("m\(i + 1)Dest\(r)", 0).rounded()), a = p("m\(i + 1)Amt\(r)", 0)
+                return d > 0 && a != 0 ? (i, d, a) : nil
+            }
+        }
+        let soundTargets = Array(Set(routes.map(\.1).filter { $0 < 12 })).sorted()
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: synth == nil)) { _ in
+            Canvas { ctx, size in
+                let nodeX: CGFloat = 34, labelX = size.width - 8
+                func nodeY(_ i: Int) -> CGFloat { 14 + CGFloat(i) * (size.height - 28) / 2 }
+                func targetY(_ k: Int) -> CGFloat {
+                    soundTargets.count == 1 ? size.height / 2 : 10 + CGFloat(k) * (size.height - 20) / CGFloat(max(1, soundTargets.count - 1))
+                }
+                for (src, dest, amt) in routes {
+                    var path = Path()
+                    let from = CGPoint(x: nodeX + 7, y: nodeY(src))
+                    if dest >= 12 {
+                        let other = (dest - 12) % 3
+                        let to = CGPoint(x: nodeX - 7, y: nodeY(other))
+                        path.move(to: CGPoint(x: nodeX - 7, y: nodeY(src)))
+                        path.addQuadCurve(to: to, control: CGPoint(x: 4, y: (nodeY(src) + to.y) / 2))
+                    } else if let k = soundTargets.firstIndex(of: dest) {
+                        let to = CGPoint(x: labelX - 62, y: targetY(k))
+                        path.move(to: from)
+                        path.addCurve(to: to, control1: CGPoint(x: from.x + 40, y: from.y), control2: CGPoint(x: to.x - 40, y: to.y))
+                    }
+                    let width = 0.8 + abs(amt) * 2.4
+                    ctx.stroke(path, with: .color(Theme.accent.opacity(0.75)),
+                               style: StrokeStyle(lineWidth: width, lineCap: .round, dash: amt < 0 ? [3, 3] : []))
+                }
+                for i in 0..<3 {
+                    let v = CGFloat(synth?.telemetryValue(2 + i) ?? 0)
+                    let c = CGPoint(x: nodeX, y: nodeY(i))
+                    let r: CGFloat = 7
+                    ctx.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                             with: .color(Theme.accent.opacity(0.25 + 0.6 * Double(abs(v)))))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(Theme.accent), lineWidth: 1)
+                    ctx.draw(Text("M\(i + 1)").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.text), at: c)
+                    // The value as a small bar right of the node.
+                    let bar = CGRect(x: c.x + r + 3, y: c.y - 1.5, width: max(1, 18 * (v + 1) / 2), height: 3)
+                    ctx.fill(Path(bar), with: .color(Theme.dim))
+                }
+                for (k, t) in soundTargets.enumerated() {
+                    ctx.draw(Text(targets[t]).font(.system(size: 9)).foregroundStyle(Theme.text),
+                             at: CGPoint(x: labelX, y: targetY(k)), anchor: .trailing)
+                }
+                if routes.isEmpty {
+                    ctx.draw(Text("Set a Dest and an Amount to patch").font(.system(size: 9)).foregroundStyle(Theme.dim),
+                             at: CGPoint(x: size.width / 2 + 20, y: size.height / 2))
+                }
+            }
+        }
     }
 }

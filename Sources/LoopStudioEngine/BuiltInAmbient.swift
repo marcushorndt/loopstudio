@@ -54,7 +54,13 @@ private struct Noise {
 /// moves the filter and the level, and a slow random drift moves the pitch of each oscillator by a few cents,
 /// so a held chord breathes and never stands still.
 ///
-/// Telemetry: 0 the number of sounding voices, 1 the LFO of the newest voice (-1...1).
+/// Three mod oscillators run free beside that, the same for every voice and never restarted by a note, so the
+/// motion goes on over a chord change. Each has two destinations with an amount; a destination can be another
+/// mod oscillator's rate or depth, so the oscillators drive each other as in a modular patch. Voices reads the
+/// periodic shapes at a phase of each voice's own, so a chord moves unevenly. The oscillators update once per
+/// 32 samples and read each other's values of the block before, so a loop of them is stable.
+///
+/// Telemetry: 0 the number of sounding voices, 1 the LFO of the newest voice (-1...1), 2 to 4 the mod oscillators.
 final class DroneDSP: DSPInstrument, @unchecked Sendable {
     static let voiceCount = 16
     static let maxUnison = 7
@@ -71,6 +77,8 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         var stage: UInt8 = 0
         var sub: Float = 0, fifth: Float = 0, air: Float = 0
         var lfo: Float = 0
+        /// The voice's phase offset for the mod oscillators (0...1, scaled by Voices).
+        var modOffset: Float = 0
         var l1: Float = 0, l2: Float = 0, r1: Float = 0, r2: Float = 0
     }
 
@@ -83,6 +91,26 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
     private var attackCoef: Float = 0, decayCoef: Float = 0, sustain: Float = 0.85, releaseCoef: Float = 0.999
     private var lfoRate: Float = 0.08, motionFilter: Float = 0.3, motionLevel: Float = 0.15, drift: Float = 0.3
     private var tune: Float = 0, velocitySense: Float = 0.3, volume: Float = 0.4
+    private var shapeKnob: Float = 0.35
+
+    // Mod oscillators: settings, then state.
+    private static let mods = 3
+    private var modRate: [Float] = [0.05, 0.013, 0.21]
+    private var modShape: [Int] = [0, 2, 0]
+    /// Per oscillator two routes: destination index (BuiltInInstruments.droneModTargets) and amount.
+    private var modDest: [Int] = [0, 0, 0, 0, 0, 0]
+    private var modAmt: [Float] = [0, 0, 0, 0, 0, 0]
+    private var modVoices: Float = 0.5
+    private var modActive = false
+    private var modPhase: [Float] = [0, 0.33, 0.66]
+    /// The output of each oscillator in the last block, -1...1, without its depth.
+    private var modOut: [Float] = [0, 0, 0]
+    private var modDepth: [Float] = [1, 1, 1]
+    private var randPrev: [Float] = [0, 0, 0], randNext: [Float] = [0, 0, 0], stepSmooth: [Float] = [0, 0, 0]
+    private var modNoise = Noise(seed: 0x51F1_5EED)
+    /// One voice's sums per destination (index 1 to 11), reused so the audio thread does not allocate.
+    private var voiceMod: [Float] = Array(repeating: 0, count: 12)
+    private let stepCoef: Float
 
     // Per unison oscillator: the detune in cents and the pan gains.
     private let uniCents: UnsafeMutablePointer<Float>
@@ -121,6 +149,8 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         // The drift glides to a new target in about 1.5 s; a new target comes about every 2.5 s.
         driftCoef = 1 - expf(-Float(Self.block) / (1.5 * Float(sampleRate)))
         driftChance = Float(Self.block) / (2.5 * Float(sampleRate))
+        // A Step jump glides over about 60 ms, so it does not click.
+        stepCoef = 1 - expf(-Float(Self.block) / (0.06 * Float(sampleRate)))
         super.init(spec: spec, sampleRate: sampleRate)
     }
 
@@ -131,6 +161,7 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
 
     override func configure(_ p: [String: Double]) {
         let shape = value(p, "shape")
+        shapeKnob = shape
         if shape <= 0.5 { let t = shape * 2; wSine = 1 - t; wTri = t; wSaw = 0 }
         else { let t = (shape - 0.5) * 2; wSine = 0; wTri = 1 - t; wSaw = t }
         unison = max(1, min(Self.maxUnison, Int(value(p, "unison").rounded())))
@@ -147,6 +178,14 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         drift = value(p, "drift")
         tune = value(p, "tune"); velocitySense = value(p, "velocity")
         volume = dbToLinear(value(p, "volume"))
+        for i in 0..<Self.mods {
+            modRate[i] = value(p, "m\(i + 1)Rate")
+            modShape[i] = Int(value(p, "m\(i + 1)Shape").rounded())
+            modDest[i * 2] = Int(value(p, "m\(i + 1)DestA").rounded()); modAmt[i * 2] = value(p, "m\(i + 1)AmtA")
+            modDest[i * 2 + 1] = Int(value(p, "m\(i + 1)DestB").rounded()); modAmt[i * 2 + 1] = value(p, "m\(i + 1)AmtB")
+        }
+        modVoices = value(p, "modVoices")
+        modActive = (0..<6).contains { modDest[$0] != 0 && modAmt[$0] != 0 }
         // The oscillators spread evenly over the detune and the stereo picture, outer ones wide.
         for u in 0..<Self.maxUnison {
             let x: Float = unison == 1 ? 0 : Float(u) / Float(unison - 1) * 2 - 1
@@ -178,6 +217,7 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         v.gain = 1 - velocitySense * (1 - vel)
         // Each voice starts its LFO at its own place (the golden ratio spreads them), so a chord moves unevenly.
         v.lfo = (Float(serial) * 0.618_034).truncatingRemainder(dividingBy: 1)
+        v.modOffset = (Float(serial) * 0.381_966).truncatingRemainder(dividingBy: 1)
         // A voice taken over keeps its level, so the steal does not click.
         if voices[pick].active { v.env = voices[pick].env; v.l1 = voices[pick].l1; v.l2 = voices[pick].l2; v.r1 = voices[pick].r1; v.r2 = voices[pick].r2 }
         voices[pick] = v
@@ -208,8 +248,64 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         var start = 0
         while start < frames {
             let n = min(Self.block, frames - start)
+            if modActive { advanceMods(n) }
             for vi in 0..<Self.voiceCount where voices[vi].active { renderVoice(vi, l + start, r + start, n) }
             start += n
+        }
+    }
+
+    /// One control step of the three oscillators. Rate and depth routes read the outputs of the block before.
+    private func advanceMods(_ frames: Int) {
+        var rateExp: (Float, Float, Float) = (0, 0, 0)
+        var depth: (Float, Float, Float) = (1, 1, 1)
+        for r in 0..<6 where modAmt[r] != 0 {
+            let src = modOut[r / 2] * modDepth[r / 2] * modAmt[r]
+            switch modDest[r] {
+            case 12: rateExp.0 += src * 2
+            case 13: rateExp.1 += src * 2
+            case 14: rateExp.2 += src * 2
+            case 15: depth.0 += src
+            case 16: depth.1 += src
+            case 17: depth.2 += src
+            default: break
+            }
+        }
+        for i in 0..<Self.mods {
+            let e = i == 0 ? rateExp.0 : i == 1 ? rateExp.1 : rateExp.2
+            modDepth[i] = max(0, i == 0 ? depth.0 : i == 1 ? depth.1 : depth.2)
+            var ph = modPhase[i] + modRate[i] * powf(2, e) * Float(frames) / rate
+            if ph >= 1 {
+                ph -= floorf(ph)
+                randPrev[i] = randNext[i]; randNext[i] = modNoise.next()
+            }
+            modPhase[i] = ph
+            switch modShape[i] {
+            case 2: modOut[i] = randPrev[i] + (randNext[i] - randPrev[i]) * (1 - cosf(.pi * ph)) * 0.5
+            case 3:
+                stepSmooth[i] += (randNext[i] - stepSmooth[i]) * stepCoef
+                modOut[i] = stepSmooth[i]
+            default: modOut[i] = periodic(i, ph)
+            }
+        }
+    }
+
+    @inline(__always) private func periodic(_ i: Int, _ ph: Float) -> Float {
+        modShape[i] == 1 ? 4 * abs(ph - 0.5) - 1 : sine(ph)
+    }
+
+    /// Fills `voiceMod` with the sum of the routes per destination (index 1 to 11) for one voice.
+    @inline(__always) private func fillVoiceMods(_ v: Voice) {
+        for d in 0..<12 { voiceMod[d] = 0 }
+        guard modActive else { return }
+        for r in 0..<6 where modAmt[r] != 0 && modDest[r] >= 1 && modDest[r] <= 11 {
+            let i = r / 2
+            var out = modOut[i]
+            if modShape[i] <= 1 {
+                var ph = modPhase[i] + v.modOffset * modVoices
+                if ph >= 1 { ph -= 1 }
+                out = periodic(i, ph)
+            }
+            voiceMod[modDest[r]] += out * modDepth[i] * modAmt[r]
         }
     }
 
@@ -217,13 +313,27 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         var v = voices[vi]
         // Control rate: pitch, drift, LFO and filter once per block.
         let pitch = Float(v.note) + tune + bend
-        let f0 = 440 * powf(2, (pitch - 69) / 12)
+        // The mod oscillators for this voice; all zero when no route is set.
+        fillVoiceMods(v)
+        let mCut = voiceMod[1], mLevel = voiceMod[2], mPitch = voiceMod[3], mDetune = voiceMod[4], mShape = voiceMod[5]
+        let mPan = voiceMod[6], mRes = voiceMod[11]
+        let f0 = 440 * powf(2, (pitch - 69) / 12 + mPitch / 12)
+        let detuneScale = max(0, 1 + mDetune)
+        var wS = wSine, wT = wTri, wW = wSaw
+        if mShape != 0 {
+            let sh = min(1, max(0, shapeKnob + mShape * 0.5))
+            if sh <= 0.5 { wS = 1 - sh * 2; wT = sh * 2; wW = 0 } else { wS = 0; wT = 1 - (sh - 0.5) * 2; wW = (sh - 0.5) * 2 }
+        }
+        let pan = min(1, max(-1, mPan))
+        let panL = cosf((pan + 1) * .pi / 4) * 1.414_214, panR = sinf((pan + 1) * .pi / 4) * 1.414_214
+        let subL = min(1, max(0, subLevel + voiceMod[7] * 0.5)), fifthL = min(1, max(0, fifthLevel + voiceMod[8] * 0.5))
+        let shimL = min(1, max(0, shimmerLevel + voiceMod[9] * 0.5)), noiseL = min(1, max(0, noiseLevel + voiceMod[10] * 0.5))
         let base = pick(vi)
         for u in 0..<unison {
             let k = base + u
             if driftNoise.next() * 0.5 + 0.5 < driftChance { driftTargets[k] = driftNoise.next() }
             drifts[k] += (driftTargets[k] - drifts[k]) * driftCoef
-            let cents = uniCents[u] + drifts[k] * drift * 12
+            let cents = uniCents[u] * detuneScale + drifts[k] * drift * 12
             increments[k] = min(0.45, f0 * powf(2, cents / 1200) / rate)
         }
         let voiceDrift = powf(2, drifts[base] * drift * 12 / 1200)
@@ -231,12 +341,12 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         v.lfo += lfoRate * Float(frames) / rate
         if v.lfo >= 1 { v.lfo -= 1 }
         let lfo = sine(v.lfo)
-        let fc = min(rate * 0.45, max(20, cutoff * powf(2, keyTrack * (pitch - 60) / 12 + lfo * motionFilter * 1.5)))
+        let fc = min(rate * 0.45, max(20, cutoff * powf(2, keyTrack * (pitch - 60) / 12 + lfo * motionFilter * 1.5 + mCut * 3)))
         let g = tanf(.pi * fc / rate)
-        let kq = 2 - 2 * min(0.95, resonance)
+        let kq = 2 - 2 * min(0.95, max(0, resonance + mRes * 0.4))
         let a1 = 1 / (1 + g * (g + kq)), a2 = g * a1, a3 = g * a2
-        let level = v.gain * volume * 0.35 * (1 - motionLevel * 0.5 * (1 - lfo))
-        let fifthOn = fifthLevel > 0, airOn = shimmerLevel > 0, subOn = subLevel > 0, noiseOn = noiseLevel > 0
+        let level = v.gain * volume * 0.35 * (1 - motionLevel * 0.5 * (1 - lfo)) * max(0, 1 + mLevel * 0.5)
+        let fifthOn = fifthL > 0, airOn = shimL > 0, subOn = subL > 0, noiseOn = noiseL > 0
 
         for i in 0..<frames {
             switch v.stage {
@@ -256,17 +366,17 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
                 if ph >= 1 { ph -= 1 }
                 phases[k] = ph
                 var s: Float = 0
-                if wSine > 0 { s += wSine * sine(ph) }
-                if wTri > 0 { s += wTri * (4 * abs(ph - 0.5) - 1) }
-                if wSaw > 0 { s += wSaw * (2 * ph - 1 - polyBlep(ph, dt)) }
+                if wS > 0 { s += wS * sine(ph) }
+                if wT > 0 { s += wT * (4 * abs(ph - 0.5) - 1) }
+                if wW > 0 { s += wW * (2 * ph - 1 - polyBlep(ph, dt)) }
                 sl += s * uniL[u]; sr += s * uniR[u]
             }
             sl *= uniNorm; sr *= uniNorm
             var mono: Float = 0
-            if subOn { v.sub += dSub; if v.sub >= 1 { v.sub -= 1 }; mono += subLevel * sine(v.sub) }
-            if fifthOn { v.fifth += dFifth; if v.fifth >= 1 { v.fifth -= 1 }; mono += fifthLevel * 0.6 * sine(v.fifth) }
-            if airOn { v.air += dAir; if v.air >= 1 { v.air -= 1 }; mono += shimmerLevel * 0.5 * sine(v.air) }
-            if noiseOn { mono += noiseLevel * 0.4 * noise.next() }
+            if subOn { v.sub += dSub; if v.sub >= 1 { v.sub -= 1 }; mono += subL * sine(v.sub) }
+            if fifthOn { v.fifth += dFifth; if v.fifth >= 1 { v.fifth -= 1 }; mono += fifthL * 0.6 * sine(v.fifth) }
+            if airOn { v.air += dAir; if v.air >= 1 { v.air -= 1 }; mono += shimL * 0.5 * sine(v.air) }
+            if noiseOn { mono += noiseL * 0.4 * noise.next() }
             let xl = sl + mono * 0.707, xr = sr + mono * 0.707
             // Zavalishin's state-variable filter, low-pass out, one per side.
             let v3l = xl - v.l2
@@ -278,8 +388,8 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
             let v2r = v.r2 + a2 * v.r1 + a3 * v3r
             v.r1 = 2 * v1r - v.r1; v.r2 = 2 * v2r - v.r2
             let amp = v.env * level
-            outL[i] += v2l * amp
-            outR[i] += v2r * amp
+            outL[i] += v2l * amp * panL
+            outR[i] += v2r * amp * panR
         }
         if v.stage == 2 && v.env < 0.00001 || v.stage == 1 && sustain <= 0 && v.env < 0.00001 { v.active = false }
         voices[vi] = v
@@ -292,6 +402,7 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         for vi in 0..<Self.voiceCount where voices[vi].active { count += 1 }
         telemetry[0] = count
         telemetry[1] = sine(voices[newest].lfo)
+        for i in 0..<Self.mods { telemetry[2 + i] = modOut[i] * modDepth[i] }
     }
 }
 

@@ -76,3 +76,29 @@ private func s(_ seconds: Double) -> Int { Int(seconds * rate) }
     }
     #expect(brightness(0) < brightness(1))
 }
+
+@Test func theDroneModOscillatorsMoveTheSoundAndStayStable() {
+    // One held note. Without routes the level is steady; M1 on Pan sways it between the sides, and a loop of
+    // oscillators driving each other's rate and depth stays finite and bounded.
+    let held: [(Int, UInt8, UInt8, UInt8)] = [(0, 0x90, 48, 100)]
+    let base = ["attack": 10.0, "motionLevel": 0.0, "motionFilter": 0.0, "drift": 0.0]
+    func sideBalance(_ p: [String: Double]) -> [Float] {
+        let (l, r) = play("drone", base.merging(p) { $1 }, held, seconds: 4)
+        return stride(from: s(0.5), to: s(4) - s(0.25), by: s(0.25)).map { i in
+            rms(l[i..<i + s(0.25)]) - rms(r[i..<i + s(0.25)])
+        }
+    }
+    let still = sideBalance([:])
+    let swayed = sideBalance(["m1Rate": 1.0, "m1DestA": 6, "m1AmtA": 1])
+    let stillRange = (still.max() ?? 0) - (still.min() ?? 0)
+    let swayRange = (swayed.max() ?? 0) - (swayed.min() ?? 0)
+    #expect(swayRange > stillRange * 5 + 0.001)
+
+    let loop: [String: Double] = ["m1Rate": 2, "m2Rate": 3, "m3Rate": 4, "m2Shape": 3,
+                                  "m1DestA": 13, "m1AmtA": 1, "m2DestA": 14, "m2AmtA": 1, "m3DestA": 12, "m3AmtA": 1,
+                                  "m1DestB": 16, "m1AmtB": 1, "m2DestB": 1, "m2AmtB": 1, "m3DestB": 3, "m3AmtB": 0.5]
+    let (l, r) = play("drone", base.merging(loop) { $1 }, held, seconds: 6)
+    let finite = l.allSatisfy { $0.isFinite && abs($0) < 4 } && r.allSatisfy { $0.isFinite && abs($0) < 4 }
+    #expect(finite)
+    #expect(rms(l[s(3)..<s(6)]) > 0.001)
+}

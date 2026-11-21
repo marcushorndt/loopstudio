@@ -74,3 +74,23 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     #expect(Meditation.chordName(r, degree: 1) == "Dm")
     #expect(Meditation.chordName(r, degree: 6) == "Bb")
 }
+
+@Test func motionPatchesTheModOscillatorsAndZeroLeavesThemOff() throws {
+    func droneParams(_ p: Project, _ track: String) -> [String: Double] {
+        p.tracks.first { $0.name == track }?.devices.first?.params ?? [:]
+    }
+    let moving = try Meditation.compose(MeditationRecipe(name: "m", seed: 7))
+    for name in ["Drone", "Pad", "Air"] {
+        let p = droneParams(moving, name)
+        let routes = (1...3).flatMap { i in ["A", "B"].map { (p["m\(i)Dest\($0)"] ?? 0, p["m\(i)Amt\($0)"] ?? 0) } }
+        #expect(routes.filter { $0.0 > 0 && $0.1 != 0 }.count == 6, "\(name) has six routes")
+        #expect(routes.allSatisfy { abs($0.1) <= 1 })
+        // Never the pitch of a chord tone: the sign and the harmony stay still.
+        #expect(!routes.contains { $0.0 == 3 }, "\(name) has no pitch route")
+    }
+    let still = try Meditation.compose(MeditationRecipe(name: "m", seed: 7, motion: 0))
+    #expect(droneParams(still, "Pad")["m1DestA"] == nil)
+    // The notes do not depend on motion: only the sound does.
+    #expect(midi(still, "Pad")?.notes == midi(moving, "Pad")?.notes)
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, motion: 2)) }
+}

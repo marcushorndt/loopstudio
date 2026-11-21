@@ -13,7 +13,7 @@ func usage() -> Never {
       loopstudio tempo <file>... [--loop] [--render BPM]   the tempo, the transients, and (with --render) the time per warp mode
       loopstudio info <project.loopstudio>
       loopstudio compose <new.loopstudio | folder of pieces> [--recipe recipe.json] [--seed N] [--name x] [--key D] [--mode dorian]
-                 [--sign bowl|gong|chime|tine] [--every 1|2] [--sign-level dB] [--breaths 188] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
+                 [--sign bowl|gong|chime|tine] [--every 1|2] [--sign-level dB] [--motion 0-1] [--breaths 188] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
                  a meditation piece for breath practice; the recipe goes to <project>/meditation.json
       loopstudio units
       loopstudio devices
@@ -167,6 +167,7 @@ case "compose":
     if let v = text("--sign") { fields["sign"] = v }
     if let v = text("--every"), let n = Int(v) { fields["signEvery"] = n }
     if let v = text("--sign-level"), let n = Double(v) { fields["signLevel"] = n }
+    if let v = text("--motion"), let n = Double(v) { fields["motion"] = n }
     if let v = text("--breaths"), let n = Int(v) { fields["breaths"] = n }
     if let v = text("--chords"), let n = Int(v) { fields["chords"] = n }
     if let v = text("--tempi") { fields["tempi"] = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) } }

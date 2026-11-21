@@ -25,7 +25,8 @@ piece either helps that job or stays out of the way. Each principle below follow
    most) repeats. A chord changes only at the start of a breath and holds for several breaths. Chords share
    tones and move little. There is no dominant chord and no leading tone, so nothing pulls toward an end.
 4. **Only the sound develops.** Over minutes, a filter opens and closes a little, a high layer comes and goes,
-   the drone moves slowly inside itself. Each change takes many breaths. There is no melody that asks to be
+   the drone moves slowly inside itself. The Drone's mod oscillators give each layer its own slow motion of
+   colour, width and level, never of pitch. Each change takes many breaths. There is no melody that asks to be
    followed and no sudden event.
 5. **Space before detail.** A low drone, a pad in the middle, the sign above, and a long, dark reverb around
    all of them. Little energy in the bright band (2 to 5 kHz) where the ear looks for warnings.
@@ -56,6 +57,7 @@ from the seed:
 | progression, chords | from the seed, 2 chords | Scale degrees 1 to 7, two to four chords. |
 | breathsPerChord | 4 | How long each chord holds. |
 | sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
+| motion | 0.6 | How much the mod oscillators move the Drone, Pad and Air: 0 none, 1 the most. The notes stay the same. |
 | signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 5 LU under the mix: clear, not loud. |
 | introBreaths, outroBreaths | 4, 6 | The fades. |
 | airBlock | 16 | The high layer comes and goes in blocks of this many breaths; 0 leaves it out. |
@@ -83,6 +85,16 @@ The project has these tracks:
 - **Air**: a soft, high fifth and ninth in some blocks.
 - **Breath**: the Bell instrument; the sign.
 - **Space**: a return track with a long reverb. Every track sends to it.
+
+Drone, Pad and Air each get a patch of the three mod oscillators (Mod 1 to Mod 3 on the Drone card). Each
+oscillator has a slow rate (about one cycle per 5 to 100 seconds), a shape (Sine, Triangle, Drift for a
+smooth random glide, Step for soft random jumps) and two routes. A route has a destination and an amount
+from -1 to 1. A destination is a sound target (Cutoff, Level, Pitch, Detune, Shape, Pan, Sub, Fifth, Octave,
+Breath, Resonance) or another oscillator's rate or depth (M1 Rate to M3 Depth): one oscillator speeds up or
+deepens another, as in a modular patch. Spread sets how far apart the voices of a chord move. The composer
+never routes to Pitch, because the harmony must stay still. `effect_catalog` lists the keys (`m1Rate`,
+`m1Shape`, `m1DestA`, `m1AmtA`, `m1DestB`, `m1AmtB`, the same for m2 and m3, and `modVoices`) and the
+choices; Dest and Shape take the index of a choice.
 - **Master**: a low cut at 32 Hz, a small cut at 3.2 kHz, and a limiter (ceiling -1 dB) last.
 
 ### 3. Check
@@ -95,7 +107,9 @@ Do not judge only by ear in a hurry. Check the facts first:
    a steady loudness curve after the intro.
 3. Then the person listens in the app. Ask for one change at a time: the sign louder or softer
    (compose again with `signLevel`, or `param_set` on the Breath track's bell `volume`), a darker pad (`cutoff`), less high
-   layer (the Air track volume).
+   layer (the Air track volume). More or less movement: compose again with `motion`, or `param_set` on one
+   route amount (`m1AmtA` and the others) of one layer. Keep each change small and slow: no rate above
+   about 0.3 Hz on a sound target, because a faster wobble draws attention away from the breath.
 
 To change the musical choices (key, chords, sign), compose again with `overwrite: true`. A composed project
 is replaced only when it holds `meditation.json`. Hand edits in that project are then lost, so ask first.

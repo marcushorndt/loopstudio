@@ -75,7 +75,13 @@ enum SidebarTab: String, CaseIterable { case audio, effects, instruments, projec
 final class AppModel {
     // Project
     private(set) var project: Project
-    private(set) var packageURL: URL
+    private(set) var packageURL: URL { didSet { diskStamp = Self.projectStamp(packageURL) } }
+    /// When the package's project.json last changed as this app knows it (read or written here). A newer file
+    /// was written by someone else: a tool, an agent in file mode, another machine through a sync folder.
+    @ObservationIgnored private var diskStamp: Date?
+    static func projectStamp(_ package: URL) -> Date? {
+        (try? package.appendingPathComponent("project.json").resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
     var exporting = false
     var exportSheetOpen = false
     var exportOptions = ExportOptions()
@@ -647,6 +653,8 @@ final class AppModel {
         let initial = Project(name: "Demo Set")
         project = initial
         packageURL = url
+
+        diskStamp = Self.projectStamp(url)
         engine = LiveEngine(sampleRate: initial.sampleRate)
         do { try engine.start() } catch { status = "No audio output: \(error.localizedDescription)" }
         applyAudioSettings()
@@ -1846,6 +1854,9 @@ final class AppModel {
         if recording { finishRecording(now: true) }
         let before = project
         captureStates()
+        // Without an edit here, only the plugin states differ. A project changed on disk since this app read it
+        // stays as it is: those plugin states must not write the old project over the new one.
+        if !dirty, let known = diskStamp, let now = Self.projectStamp(packageURL), now > known { return }
         if dirty || project != before { save() }
     }
 
@@ -2719,6 +2730,7 @@ final class AppModel {
         do {
             try FileManager.default.createDirectory(at: packageURL, withIntermediateDirectories: true)
             try ProjectPackage.write(projectForSaving(), to: packageURL)
+            diskStamp = Self.projectStamp(packageURL)
             dirty = false
             UserDefaults.standard.set(packageURL.path, forKey: "lastProject")
             // The edits are in the package now. A journal that keeps them would apply them twice after a crash.
@@ -2874,6 +2886,8 @@ final class AppModel {
         do { try fm.moveItem(at: from, to: to) } catch { status = "Cannot rename the project: \(error.localizedDescription)"; return false }
         if isOpen {
             packageURL = to
+
+            diskStamp = Self.projectStamp(to)
             journal = try? Journal(url: to.appendingPathComponent("journal.jsonl"), durable: false)
             project.name = name
             dirty = true
@@ -2919,6 +2933,8 @@ final class AppModel {
             try? journal?.reset()
             project = copy
             packageURL = url
+
+            diskStamp = Self.projectStamp(url)
             journal = try? Journal(url: url.appendingPathComponent("journal.jsonl"), durable: false)
             dirty = false
             UserDefaults.standard.set(url.path, forKey: "lastProject")
@@ -2949,6 +2965,8 @@ final class AppModel {
         engine.seek(to: 0)
         project = new
         packageURL = url
+
+        diskStamp = Self.projectStamp(url)
         pushTempoToLink()
         journal = try? Journal(url: url.appendingPathComponent("journal.jsonl"), durable: false)
         bank = AudioBank.live()

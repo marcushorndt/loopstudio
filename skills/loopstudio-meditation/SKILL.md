@@ -86,11 +86,17 @@ The project has these tracks:
 - **Breath**: the Bell instrument; the sign.
 - **Space**: a return track with a long reverb. Every track sends to it.
 
+The Drone instrument has two filters. Filter 1 is a low-pass (12 or 24 dB), band-pass, high-pass, notch or
+vowel filter (three formants that glide from u to i as the cutoff rises). Filter 2 has the same types, sits
+an interval in semitones above or below filter 1, and runs after it (Serial) or beside it (Parallel);
+Balance mixes the two. The composer gives the Drone a 24 dB low-pass with a soft vowel beside it, the Pad
+a low-pass with a band beside it, and the Air a vowel filter.
+
 Drone, Pad and Air each get a patch of the three mod oscillators (Mod 1 to Mod 3 on the Drone card). Each
 oscillator has a slow rate (about one cycle per 5 to 100 seconds), a shape (Sine, Triangle, Drift for a
 smooth random glide, Step for soft random jumps) and two routes. A route has a destination and an amount
 from -1 to 1. A destination is a sound target (Cutoff, Level, Pitch, Detune, Shape, Pan, Sub, Fifth, Octave,
-Breath, Resonance) or another oscillator's rate or depth (M1 Rate to M3 Depth): one oscillator speeds up or
+Breath, Resonance, Cutoff 2, Balance) or another oscillator's rate or depth (M1 Rate to M3 Depth): one oscillator speeds up or
 deepens another, as in a modular patch. Spread sets how far apart the voices of a chord move. The composer
 never routes to Pitch, because the harmony must stay still. `effect_catalog` lists the keys (`m1Rate`,
 `m1Shape`, `m1DestA`, `m1AmtA`, `m1DestB`, `m1AmtB`, the same for m2 and m3, and `modVoices`) and the

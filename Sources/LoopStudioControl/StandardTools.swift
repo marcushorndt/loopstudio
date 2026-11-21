@@ -343,7 +343,8 @@ public enum StandardTools {
             "Division" note value follows the song tempo when the switch is 1; the division is an index into "divisions". \
             An instrument goes first on a MIDI track and plays the track's notes. "acid" is a 303-style mono bass: a note \
             at velocity 100 or more is accented, overlapping notes slide. "drum808" is an 808-style kit; "pads" lists each \
-            pad with the MIDI notes that play it and the keys of its knobs. "drone" is a pad and drone synth with three \
+            pad with the MIDI notes that play it and the keys of its knobs. "drone" is a pad and drone synth with two filters \
+            (filterType, filter2Type, filterRouting Serial or Parallel, filter2Offset in semitones, filterBalance) and three \
             free mod oscillators m1 to m3: Rate, Shape (index into its choices), and two routes DestA/AmtA and DestB/AmtB \
             (Dest is an index into the choices: a sound target, or another oscillator's rate or depth; Amount -1 to 1). \
             "bell" is a struck bowl, gong, chime or tine. "grooves" lists the timing and accent \

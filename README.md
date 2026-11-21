@@ -93,7 +93,8 @@ procedures), Granulator and Resonator (five tuned resonators on a root note and 
 the notes of its own track or, through MIDI From, of any MIDI track can play). Instruments: Acid Bass (a 303-style mono synth with accent and slide),
 808 Drums (twelve synthesized pads) and a DX7 (six-operator FM with the 32 algorithms, which reads the
 original 32-voice SysEx banks), Drone (a pad and drone synth: up to seven detuned oscillators from sine to
-saw, a sub, a fifth, an octave and breath noise, long envelopes, and slow motion in the filter, the level and
+saw, a sub, a fifth, an octave and breath noise, two filters (low-pass 12 or 24 dB, band, high, notch or a vowel filter, in series or side by side), long
+envelopes, and slow motion in the filter, the level and
 the pitch, plus three free mod oscillators that drive the sound and each other's rate and depth, shown in a
 live patch view) and Bell (a singing bowl, a gong, a chime or a soft tine, built from decaying partials). An Audio Effect Rack and a MIDI Rack hold chains behind
 eight macro knobs and a chain selector, with key and velocity zones. Compressors take a sidechain

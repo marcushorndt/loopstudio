@@ -611,6 +611,14 @@ public enum BuiltInInstruments {
             EffectParam("resonance", "Resonance", 0, 0.9, 0.15),
             // How far the cutoff follows the note: 1 is an octave per octave, from C3.
             EffectParam("keyTrack", "Key", 0, 1, 0.5),
+            EffectParam("filterType", "Type", 0, 5, 0, choices: droneFilterTypes),
+            // Filter 2: off, or one of the same types, at a distance in semitones from the first cutoff.
+            EffectParam("filter2Type", "Type", 0, 6, 0, choices: ["Off"] + droneFilterTypes),
+            EffectParam("filter2Offset", "Offset", -48, 48, 12, unit: "st"),
+            EffectParam("filter2Resonance", "Resonance", 0, 0.9, 0.2),
+            EffectParam("filterRouting", "Routing", 0, 1, 0, choices: ["Serial", "Parallel"]),
+            // 0 filter 1 only; 1 filter 2 only (Parallel) or filter 1 into filter 2 (Serial).
+            EffectParam("filterBalance", "Balance", 0, 1, 0.5),
             EffectParam("attack", "Attack", 5, 20_000, 3_000, unit: "ms", log: true),
             EffectParam("decay", "Decay", 5, 20_000, 2_000, unit: "ms", log: true),
             EffectParam("sustain", "Sustain", 0, 1, 0.85),
@@ -624,11 +632,13 @@ public enum BuiltInInstruments {
             EffectParam("volume", "Volume", -24, 12, -8, unit: "dB"),
         ] + droneModParams, isInstrument: true)
         s.params[1].step = 1
-        for i in s.params.indices where s.params[i].key.hasSuffix("Shape") && s.params[i].key.hasPrefix("m") { s.params[i].rotary = true }
+        for i in s.params.indices where s.params[i].key.hasSuffix("Shape") && s.params[i].key.hasPrefix("m")
+            || ["filterType", "filter2Type", "filterRouting"].contains(s.params[i].key) { s.params[i].rotary = true }
         s.groups = [
             EffectGroup("Oscillators", ["shape", "unison", "detune", "spread"]),
             EffectGroup("Layers", ["sub", "fifth", "shimmer", "noise"]),
-            EffectGroup("Filter", ["cutoff", "resonance", "keyTrack"]),
+            EffectGroup("Filter", ["filterType", "cutoff", "resonance", "keyTrack"]),
+            EffectGroup("Filter 2", ["filter2Type", "filter2Offset", "filter2Resonance", "filterRouting", "filterBalance"]),
             EffectGroup("Envelope", ["attack", "decay", "sustain", "release"], row: 1),
             EffectGroup("Motion", ["motionRate", "motionFilter", "motionLevel", "drift", "modVoices"], row: 1),
             EffectGroup("Output", ["tune", "velocity", "volume"], row: 1),
@@ -644,7 +654,9 @@ public enum BuiltInInstruments {
     /// oscillators: one oscillator speeds up, slows down, deepens or calms another, as in a modular patch.
     public static let droneModTargets = ["Off", "Cutoff", "Level", "Pitch", "Detune", "Shape", "Pan", "Sub", "Fifth",
                                          "Octave", "Breath", "Resonance", "M1 Rate", "M2 Rate", "M3 Rate",
-                                         "M1 Depth", "M2 Depth", "M3 Depth"]
+                                         "M1 Depth", "M2 Depth", "M3 Depth", "Cutoff 2", "Balance"]
+    /// The filter types of the Drone, in the order of its Type choice.
+    public static let droneFilterTypes = ["Low 12", "Low 24", "Band", "High", "Notch", "Vowel"]
     /// The shapes of a mod oscillator: Drift glides between random values, Step jumps between them (softened).
     public static let droneModShapes = ["Sine", "Triangle", "Drift", "Step"]
 

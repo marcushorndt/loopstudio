@@ -102,3 +102,32 @@ private func s(_ seconds: Double) -> Int { Int(seconds * rate) }
     #expect(finite)
     #expect(rms(l[s(3)..<s(6)]) > 0.001)
 }
+
+@Test func everyDroneFilterTypeShapesTheSoundAndBothFiltersCombine() {
+    // A bright saw chord through each type at 800 Hz. Low-pass keeps the lows, high-pass the highs; every type and
+    // both routings stay finite and sound.
+    let chord: [(Int, UInt8, UInt8, UInt8)] = [36, 48, 55].map { (0, 0x90, $0, 100) }
+    let base: [String: Double] = ["shape": 1, "attack": 10, "cutoff": 800, "resonance": 0.3, "keyTrack": 0,
+                                  "motionFilter": 0, "motionLevel": 0, "drift": 0, "noise": 0]
+    func brightness(_ p: [String: Double]) -> (Float, Float) {
+        let (l, r) = play("drone", base.merging(p) { $1 }, chord, seconds: 1.5)
+        let finite = l.allSatisfy { $0.isFinite && abs($0) < 8 } && r.allSatisfy { $0.isFinite && abs($0) < 8 }
+        #expect(finite)
+        let x = l[s(0.5)..<s(1.5)]
+        let diff = zip(x.dropFirst(), x).map { $0 - $1 }
+        return (rms(x), rms(diff[...]) / max(1e-9, rms(x)))
+    }
+    let low = brightness(["filterType": 0]), high = brightness(["filterType": 3])
+    #expect(high.1 > low.1 * 2)
+    for type in 0...5 {
+        let (level, _) = brightness(["filterType": Double(type)])
+        #expect(level > 0.0005, "type \(type) sounds")
+    }
+    for routing in 0...1 {
+        for type2 in 1...6 {
+            let (level, _) = brightness(["filterType": 5, "filter2Type": Double(type2), "filterRouting": Double(routing),
+                                         "filter2Offset": 7, "filterBalance": 0.6])
+            #expect(level > 0.0003, "routing \(routing) type \(type2) sounds")
+        }
+    }
+}

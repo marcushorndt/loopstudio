@@ -242,6 +242,9 @@ public enum Meditation {
             "cutoff": 650, "resonance": 0.1, "keyTrack": 0.3, "attack": min(20_000, breathSec * 1000 * 1.2), "decay": 4_000,
             "sustain": 0.9, "release": min(30_000, breathSec * 1000 * 2), "motionRate": 0.03, "motionFilter": 0.35,
             "motionLevel": 0.12, "drift": 0.4, "velocity": 0, "volume": -6,
+            // Warm and round, with a soft vowel beside it an octave and more above.
+            "filterType": 1, "filter2Type": 6, "filterRouting": 1, "filter2Offset": 12 + Double(modRng.int(8)), "filterBalance": 0.22,
+            "filter2Resonance": 0.3,
         ].merging(patch([:], rates: [0.021, 0.009, 0.13], shapes: ["Sine", "Drift", "Sine"], spread: 0.3, [
             // The filter breathes slowly, the octave layer swells, the picture sways; M3 makes M1 uneven.
             (1, "A", "Cutoff", 0.18), (1, "B", "Detune", 0.4),
@@ -277,9 +280,11 @@ public enum Meditation {
             "cutoff": 1_300, "resonance": 0.12, "keyTrack": 0.4, "attack": min(20_000, breathSec * 1000 * 0.8), "decay": 3_000,
             "sustain": 0.85, "release": min(30_000, breathSec * 1000 * 1.1), "motionRate": 0.05, "motionFilter": 0.3,
             "motionLevel": 0.15, "drift": 0.3, "velocity": 0.2, "volume": -8,
+            // A band beside the low-pass, which a mod oscillator sweeps on its own.
+            "filterType": 0, "filter2Type": 3, "filterRouting": 1, "filter2Offset": 19, "filterBalance": 0.3, "filter2Resonance": 0.35,
         ].merging(patch([:], rates: [0.034, 0.011, 0.17], shapes: ["Sine", "Drift", "Triangle"], spread: 0.7, [
             // The colour of each chord tone moves on its own: shape, detune and level, never the pitch.
-            (1, "A", "Shape", 0.22), (1, "B", "Cutoff", 0.12),
+            (1, "A", "Shape", 0.22), (1, "B", "Cutoff 2", 0.35),
             (2, "A", "Detune", 0.5), (2, "B", "M1 Rate", 0.5),
             (3, "A", "Level", -0.18), (3, "B", "M2 Depth", 0.4),
         ])) { $1 })
@@ -315,9 +320,11 @@ public enum Meditation {
         }
         let air = slot("drone", [
             "shape": 0, "unison": 3, "detune": 7, "spread": 1, "sub": 0, "fifth": 0, "shimmer": 0.35, "noise": 0.06,
-            "cutoff": 3_200, "resonance": 0.05, "keyTrack": 0, "attack": min(20_000, breathSec * 1000 * 2), "decay": 3_000,
+            "cutoff": 3_200, "resonance": 0.3, "keyTrack": 0, "attack": min(20_000, breathSec * 1000 * 2), "decay": 3_000,
             "sustain": 0.8, "release": min(30_000, breathSec * 1000 * 2), "motionRate": 0.04, "motionFilter": 0.2,
             "motionLevel": 0.3, "drift": 0.25, "velocity": 0, "volume": -10,
+            // A vowel filter: the cutoff route glides it between the vowels.
+            "filterType": 5,
         ].merging(patch([:], rates: [0.027, 0.015, 0.09], shapes: ["Triangle", "Drift", "Sine"], spread: 1, [
             // The high layer drifts across the picture and in and out of the breath noise.
             (1, "A", "Pan", 0.6), (1, "B", "Breath", 0.25),

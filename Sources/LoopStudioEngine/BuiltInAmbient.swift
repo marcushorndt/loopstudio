@@ -50,7 +50,10 @@ private struct Noise {
 
 /// A polyphonic pad and drone synth. Each voice has up to seven detuned oscillators that morph from sine over
 /// triangle to saw, spread over the stereo picture, plus a sub octave, a fifth, an octave up ("shimmer") and
-/// breath noise. A 12 dB state-variable low-pass shapes it. A slow LFO per voice (each with its own phase)
+/// breath noise. A state-variable filter shapes it: low-pass 12 or 24 dB, band-pass, high-pass, notch or a vowel
+/// filter (three formants that glide from u over o, a, e to i as the cutoff rises). A second filter follows the
+/// first (Serial) or runs beside it (Parallel), at a distance in semitones from the first cutoff, and Balance mixes
+/// the two. A slow LFO per voice (each with its own phase)
 /// moves the filter and the level, and a slow random drift moves the pitch of each oscillator by a few cents,
 /// so a held chord breathes and never stands still.
 ///
@@ -79,7 +82,6 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         var lfo: Float = 0
         /// The voice's phase offset for the mod oscillators (0...1, scaled by Voices).
         var modOffset: Float = 0
-        var l1: Float = 0, l2: Float = 0, r1: Float = 0, r2: Float = 0
     }
 
     // Knobs.
@@ -92,6 +94,11 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
     private var lfoRate: Float = 0.08, motionFilter: Float = 0.3, motionLevel: Float = 0.15, drift: Float = 0.3
     private var tune: Float = 0, velocitySense: Float = 0.3, volume: Float = 0.4
     private var shapeKnob: Float = 0.35
+    private var filterType = 0, filter2Type = 0, filterSerial = true
+    private var filter2Offset: Float = 12, filter2Resonance: Float = 0.2, filterBalance: Float = 0.5
+    /// Per voice: 2 filters × 3 stages × 2 sides × 2 integrator states.
+    private static let filterFloats = 24
+    private let filterState: UnsafeMutablePointer<Float>
 
     // Mod oscillators: settings, then state.
     private static let mods = 3
@@ -109,7 +116,7 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
     private var randPrev: [Float] = [0, 0, 0], randNext: [Float] = [0, 0, 0], stepSmooth: [Float] = [0, 0, 0]
     private var modNoise = Noise(seed: 0x51F1_5EED)
     /// One voice's sums per destination (index 1 to 11), reused so the audio thread does not allocate.
-    private var voiceMod: [Float] = Array(repeating: 0, count: 12)
+    private var voiceMod: [Float] = Array(repeating: 0, count: 20)
     private let stepCoef: Float
 
     // Per unison oscillator: the detune in cents and the pan gains.
@@ -143,6 +150,8 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         drifts = .allocate(capacity: n); drifts.initialize(repeating: 0, count: n)
         driftTargets = .allocate(capacity: n); driftTargets.initialize(repeating: 0, count: n)
         increments = .allocate(capacity: n); increments.initialize(repeating: 0, count: n)
+        filterState = .allocate(capacity: Self.voiceCount * Self.filterFloats)
+        filterState.initialize(repeating: 0, count: Self.voiceCount * Self.filterFloats)
         uniCents = .allocate(capacity: Self.maxUnison); uniCents.initialize(repeating: 0, count: Self.maxUnison)
         uniL = .allocate(capacity: Self.maxUnison); uniL.initialize(repeating: 0.707, count: Self.maxUnison)
         uniR = .allocate(capacity: Self.maxUnison); uniR.initialize(repeating: 0.707, count: Self.maxUnison)
@@ -155,6 +164,7 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
     }
 
     deinit {
+        filterState.deallocate()
         voices.deallocate(); phases.deallocate(); drifts.deallocate(); driftTargets.deallocate(); increments.deallocate()
         uniCents.deallocate(); uniL.deallocate(); uniR.deallocate()
     }
@@ -168,6 +178,11 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         detune = value(p, "detune"); spread = value(p, "spread")
         subLevel = value(p, "sub"); fifthLevel = value(p, "fifth"); shimmerLevel = value(p, "shimmer"); noiseLevel = value(p, "noise")
         cutoff = value(p, "cutoff"); resonance = value(p, "resonance"); keyTrack = value(p, "keyTrack")
+        filterType = Int(value(p, "filterType").rounded())
+        filter2Type = Int(value(p, "filter2Type").rounded()) - 1
+        filterSerial = value(p, "filterRouting") < 0.5
+        filter2Offset = value(p, "filter2Offset"); filter2Resonance = value(p, "filter2Resonance")
+        filterBalance = value(p, "filterBalance")
         // The attack aims past 1, so it arrives in its time and does not crawl the last bit.
         let attack = max(0.005, value(p, "attack") / 1000)
         attackCoef = 1 - expf(-1 / (attack / 1.466 * rate))
@@ -219,7 +234,8 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         v.lfo = (Float(serial) * 0.618_034).truncatingRemainder(dividingBy: 1)
         v.modOffset = (Float(serial) * 0.381_966).truncatingRemainder(dividingBy: 1)
         // A voice taken over keeps its level, so the steal does not click.
-        if voices[pick].active { v.env = voices[pick].env; v.l1 = voices[pick].l1; v.l2 = voices[pick].l2; v.r1 = voices[pick].r1; v.r2 = voices[pick].r2 }
+        if voices[pick].active { v.env = voices[pick].env }
+        else { (filterState + pick * Self.filterFloats).update(repeating: 0, count: Self.filterFloats) }
         voices[pick] = v
         for u in 0..<Self.maxUnison {
             let k = pick * Self.maxUnison + u
@@ -251,6 +267,75 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
             if modActive { advanceMods(n) }
             for vi in 0..<Self.voiceCount where voices[vi].active { renderVoice(vi, l + start, r + start, n) }
             start += n
+        }
+    }
+
+    /// The coefficients of one state-variable stage, after Zavalishin.
+    private struct Stage {
+        var a1: Float = 0, a2: Float = 0, a3: Float = 0, k: Float = 2
+        init() {}
+        init(_ fc: Float, _ k: Float, _ rate: Float) {
+            let g = tanf(.pi * min(rate * 0.45, max(20, fc)) / rate)
+            self.k = k
+            a1 = 1 / (1 + g * (g + k)); a2 = g * a1; a3 = g * a2
+        }
+    }
+
+    /// One filter: its type and up to three stages (two for the 24 dB low-pass, three formants for the vowel).
+    private struct Setup {
+        var type = -1
+        var s0 = Stage(), s1 = Stage(), s2 = Stage()
+        var g1: Float = 0, g2: Float = 0
+    }
+
+    /// The formants of u, o, a, e, i (Hz) and their levels.
+    private static let vowels: [(Float, Float, Float)] = [(300, 870, 2240), (570, 840, 2410), (730, 1090, 2440), (530, 1840, 2480), (270, 2290, 3010)]
+
+    private func setup(_ type: Int, _ fc: Float, _ res: Float) -> Setup {
+        var f = Setup()
+        f.type = type
+        let k = 2 - 2 * min(0.95, max(0, res))
+        switch type {
+        case 1:
+            // Two stages: the first without resonance, so the peak stays where one stage puts it.
+            f.s0 = Stage(fc, 1.414, rate); f.s1 = Stage(fc, k, rate)
+        case 5:
+            // The cutoff picks the vowel: 100 Hz is u, 16 kHz is i, the steps between glide.
+            let pos = min(1, max(0, log2f(max(1, fc) / 100) / log2f(160))) * 4
+            let i = min(3, Int(pos)), t = pos - Float(i)
+            let a = Self.vowels[i], b = Self.vowels[i + 1]
+            let q = max(0.06, 0.3 - res * 0.26)
+            f.s0 = Stage(a.0 + (b.0 - a.0) * t, q, rate)
+            f.s1 = Stage(a.1 + (b.1 - a.1) * t, q, rate)
+            f.s2 = Stage(a.2 + (b.2 - a.2) * t, q, rate)
+            f.g1 = 0.6; f.g2 = 0.35
+        default:
+            f.s0 = Stage(fc, k, rate)
+        }
+        return f
+    }
+
+    /// One stage, one sample: returns (low-pass, band-pass) and moves the two states at `st`.
+    @inline(__always) private static func tick(_ x: Float, _ c: Stage, _ st: UnsafeMutablePointer<Float>) -> (Float, Float) {
+        let v3 = x - st[1]
+        let v1 = c.a1 * st[0] + c.a2 * v3
+        let v2 = st[1] + c.a2 * st[0] + c.a3 * v3
+        st[0] = 2 * v1 - st[0]; st[1] = 2 * v2 - st[1]
+        return (v2, v1)
+    }
+
+    /// One filter on one sample of one side. `st` holds its 3 stages × 2 states.
+    @inline(__always) private static func run(_ x: Float, _ f: Setup, _ st: UnsafeMutablePointer<Float>) -> Float {
+        switch f.type {
+        case 0: return tick(x, f.s0, st).0
+        case 1: return tick(tick(x, f.s0, st).0, f.s1, st + 2).0
+        case 2: return tick(x, f.s0, st).1 * f.s0.k
+        case 3: let (lp, bp) = tick(x, f.s0, st); return x - f.s0.k * bp - lp
+        case 4: let (_, bp) = tick(x, f.s0, st); return x - f.s0.k * bp
+        case 5:
+            return tick(x, f.s0, st).1 * f.s0.k * 2 + tick(x, f.s1, st + 2).1 * f.s1.k * 2 * f.g1
+                + tick(x, f.s2, st + 4).1 * f.s2.k * 2 * f.g2
+        default: return x
         }
     }
 
@@ -293,11 +378,11 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         modShape[i] == 1 ? 4 * abs(ph - 0.5) - 1 : sine(ph)
     }
 
-    /// Fills `voiceMod` with the sum of the routes per destination (index 1 to 11) for one voice.
+    /// Fills `voiceMod` with the sum of the routes per sound destination (1 to 11, 18 and 19) for one voice.
     @inline(__always) private func fillVoiceMods(_ v: Voice) {
-        for d in 0..<12 { voiceMod[d] = 0 }
+        for d in 0..<20 { voiceMod[d] = 0 }
         guard modActive else { return }
-        for r in 0..<6 where modAmt[r] != 0 && modDest[r] >= 1 && modDest[r] <= 11 {
+        for r in 0..<6 where modAmt[r] != 0 && (modDest[r] >= 1 && modDest[r] <= 11 || modDest[r] >= 18 && modDest[r] <= 19) {
             let i = r / 2
             var out = modOut[i]
             if modShape[i] <= 1 {
@@ -342,9 +427,11 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
         if v.lfo >= 1 { v.lfo -= 1 }
         let lfo = sine(v.lfo)
         let fc = min(rate * 0.45, max(20, cutoff * powf(2, keyTrack * (pitch - 60) / 12 + lfo * motionFilter * 1.5 + mCut * 3)))
-        let g = tanf(.pi * fc / rate)
-        let kq = 2 - 2 * min(0.95, max(0, resonance + mRes * 0.4))
-        let a1 = 1 / (1 + g * (g + kq)), a2 = g * a1, a3 = g * a2
+        let f1 = setup(filterType, fc, resonance + mRes * 0.4)
+        let f2 = filter2Type >= 0 ? setup(filter2Type, fc * powf(2, filter2Offset / 12 + voiceMod[18] * 3), filter2Resonance) : Setup()
+        let bal = min(1, max(0, filterBalance + voiceMod[19] * 0.5))
+        let two = filter2Type >= 0
+        let st = filterState + vi * Self.filterFloats
         let level = v.gain * volume * 0.35 * (1 - motionLevel * 0.5 * (1 - lfo)) * max(0, 1 + mLevel * 0.5)
         let fifthOn = fifthL > 0, airOn = shimL > 0, subOn = subL > 0, noiseOn = noiseL > 0
 
@@ -378,18 +465,15 @@ final class DroneDSP: DSPInstrument, @unchecked Sendable {
             if airOn { v.air += dAir; if v.air >= 1 { v.air -= 1 }; mono += shimL * 0.5 * sine(v.air) }
             if noiseOn { mono += noiseL * 0.4 * noise.next() }
             let xl = sl + mono * 0.707, xr = sr + mono * 0.707
-            // Zavalishin's state-variable filter, low-pass out, one per side.
-            let v3l = xl - v.l2
-            let v1l = a1 * v.l1 + a2 * v3l
-            let v2l = v.l2 + a2 * v.l1 + a3 * v3l
-            v.l1 = 2 * v1l - v.l1; v.l2 = 2 * v2l - v.l2
-            let v3r = xr - v.r2
-            let v1r = a1 * v.r1 + a2 * v3r
-            let v2r = v.r2 + a2 * v.r1 + a3 * v3r
-            v.r1 = 2 * v1r - v.r1; v.r2 = 2 * v2r - v.r2
+            // Filter 1, then filter 2 after it (Serial) or beside it (Parallel); Balance mixes the two paths.
+            var yl = Self.run(xl, f1, st), yr = Self.run(xr, f1, st + 6)
+            if two {
+                let zl = Self.run(filterSerial ? yl : xl, f2, st + 12), zr = Self.run(filterSerial ? yr : xr, f2, st + 18)
+                yl += (zl - yl) * bal; yr += (zr - yr) * bal
+            }
             let amp = v.env * level
-            outL[i] += v2l * amp * panL
-            outR[i] += v2r * amp * panR
+            outL[i] += yl * amp * panL
+            outR[i] += yr * amp * panR
         }
         if v.stage == 2 && v.env < 0.00001 || v.stage == 1 && sustain <= 0 && v.env < 0.00001 { v.active = false }
         voices[vi] = v

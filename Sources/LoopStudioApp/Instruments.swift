@@ -375,8 +375,12 @@ struct DroneView: View {
     var body: some View {
         HStack(alignment: .top, spacing: groupGap) {
             VStack(alignment: .leading, spacing: groupGap) {
-                HStack(alignment: .top, spacing: groupGap) { section("Oscillators"); section("Layers"); section("Filter"); section("Mod 1") }
-                HStack(alignment: .top, spacing: groupGap) { section("Envelope"); section("Motion"); section("Output"); section("Mod 2") }
+                HStack(alignment: .top, spacing: groupGap) { section("Oscillators"); section("Layers"); section("Filter"); section("Filter 2") }
+                HStack(alignment: .top, spacing: groupGap) { section("Envelope"); section("Motion"); section("Output") }
+            }
+            VStack(alignment: .leading, spacing: groupGap) {
+                section("Mod 1")
+                section("Mod 2")
             }
             VStack(alignment: .leading, spacing: groupGap) {
                 section("Mod 3")

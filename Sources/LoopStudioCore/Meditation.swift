@@ -351,7 +351,9 @@ public enum Meditation {
             "type": Double(type), "tone": [0.45, 0.35, 0.4, 0.3][type], "decay": ring, "damping": 0.55,
             "strike": [0.4, 0.35, 0.4, 0.3][type], "beat": [0.45, 0.3, 0.15, 0.05][type], "velocity": 0.4, "spread": 0.35, "volume": -6,
         ])
-        let signTrack = Track(id: TrackID(uuid()), name: "Breath", kind: .midi, colorIndex: 2, volumeDb: -4 + r.signLevel,
+        // The bright signs sound louder at the same level: the chime 6 dB and the tine 4 dB under the bowl and the gong.
+        let brightTrim = [0.0, 0.0, -6.0, -4.0][type]
+        let signTrack = Track(id: TrackID(uuid()), name: "Breath", kind: .midi, colorIndex: 2, volumeDb: -4 + brightTrim + r.signLevel,
                               clips: [clip("Sign", signNotes)], devices: [bell], sends: [Send(target: spaceID, levelDb: -11)])
 
         // The fade-in: the tracks rise over the intro (the sign is there from the first breath, as the clock).

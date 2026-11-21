@@ -58,7 +58,7 @@ from the seed:
 | breathsPerChord | 4 | How long each chord holds. |
 | sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
 | motion | 0.6 | How much the mod oscillators move the Drone, Pad and Air: 0 none, 1 the most. The notes stay the same. |
-| signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 5 LU under the mix: clear, not loud. |
+| signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 5 LU under the mix: clear, not loud. The bright signs start lower (chime 6 dB, tine 4 dB under the bowl and the gong), because they sound louder at the same level. |
 | introBreaths, outroBreaths | 4, 6 | The fades. |
 | airBlock | 16 | The high layer comes and goes in blocks of this many breaths; 0 leaves it out. |
 

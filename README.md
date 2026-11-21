@@ -149,7 +149,10 @@ the whole UI with key ranges, min and max, and device on and off as a target. Se
 
 **Meter.** The toolbar shows the time signature at the song start in two fields: type a number, or drag
 up and down. The MCP sets it with `tempo_set` (`numerator`, `denominator`). The master track has a Tempo lane:
-its points are the tempo changes, a straight segment ramps, a hold jumps.
+its points are the tempo changes, a straight segment ramps, a hold jumps. Meter changes sit in the ruler as small
+badges beside their bar numbers (ruler menu: Insert Meter Change at Playhead): drag one to another bar, click
+it to type the meter, delete it from its menu. The bar lines, the bar numbers, the position and the bar snap
+follow the changes.
 
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.

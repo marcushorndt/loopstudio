@@ -92,6 +92,83 @@ public struct TimeSignatureChange: Hashable, Codable, Sendable {
     }
 }
 
+/// The bars of a song through its meter changes. Each change starts a new bar; a change inside a bar of the
+/// meter before shortens that bar, as a cut bar.
+public struct MeterMap: Sendable {
+    public struct Bar: Hashable, Sendable {
+        /// From 0.
+        public var index: Int
+        public var start: Int64
+        public var length: Int64
+        public var signature: TimeSignature
+        /// One beat of the meter in ticks (6/8 counts eighths).
+        public var beatTicks: Int64 { signature.ticksPerBar.rawValue / Int64(max(1, signature.numerator)) }
+    }
+
+    public let changes: [TimeSignatureChange]
+    /// The index of the first bar of each change.
+    private let firstBars: [Int]
+
+    public init(_ changes: [TimeSignatureChange]) {
+        var list = changes.sorted { $0.tick < $1.tick }.filter { $0.tick.rawValue >= 0 }
+        if list.first?.tick != 0 { list.insert(TimeSignatureChange(tick: 0, signature: list.first?.signature ?? TimeSignature(4, 4)), at: 0) }
+        var unique: [TimeSignatureChange] = []
+        for c in list { if unique.last?.tick == c.tick { unique[unique.count - 1] = c } else { unique.append(c) } }
+        self.changes = unique
+        var bars: [Int] = [0]
+        for i in 1..<max(1, unique.count) {
+            let length = max(1, unique[i - 1].signature.ticksPerBar.rawValue)
+            let span = unique[i].tick.rawValue - unique[i - 1].tick.rawValue
+            bars.append(bars[i - 1] + Int((span + length - 1) / length))
+        }
+        self.firstBars = bars
+    }
+
+    private func segment(holding tick: Int64) -> Int { changes.lastIndex { $0.tick.rawValue <= tick } ?? 0 }
+
+    /// The bar that holds `tick` (a tick before 0 counts in the first meter).
+    public func bar(at tick: Int64) -> Bar {
+        let i = segment(holding: tick)
+        let c = changes[i], length = max(1, c.signature.ticksPerBar.rawValue)
+        let k = tick >= c.tick.rawValue ? (tick - c.tick.rawValue) / length : -((c.tick.rawValue - tick + length - 1) / length)
+        let start = c.tick.rawValue + k * length
+        let end = i + 1 < changes.count ? min(start + length, changes[i + 1].tick.rawValue) : start + length
+        return Bar(index: firstBars[i] + Int(k), start: start, length: end - start, signature: c.signature)
+    }
+
+    /// The bars that start in `from..<to`.
+    public func bars(from: Int64, to: Int64) -> [Bar] {
+        var out: [Bar] = []
+        var b = bar(at: from)
+        if b.start < from { b = bar(at: b.start + b.length) }
+        while b.start < to {
+            out.append(b)
+            b = bar(at: b.start + b.length)
+        }
+        return out
+    }
+
+    /// The start of the bar with this index (from 0).
+    public func start(ofBar index: Int) -> Int64 {
+        let i = firstBars.lastIndex { $0 <= index } ?? 0
+        let c = changes[i]
+        return c.tick.rawValue + Int64(index - firstBars[i]) * max(1, c.signature.ticksPerBar.rawValue)
+    }
+
+    /// The bar line nearest to `tick`.
+    public func nearestBarStart(_ tick: Int64) -> Int64 {
+        let b = bar(at: tick)
+        return tick - b.start < b.start + b.length - tick ? b.start : b.start + b.length
+    }
+
+    /// "bar.beat.sixteenth", counted from 1.
+    public func position(_ tick: Int64) -> (bar: Int, beat: Int, sixteenth: Int) {
+        let b = bar(at: max(0, tick))
+        let inBar = max(0, tick) - b.start
+        return (b.index + 1, Int(inBar / max(1, b.beatTicks)) + 1, Int((inBar % max(1, b.beatTicks)) / (Tick.perQuarter / 4)) + 1)
+    }
+}
+
 /// A length written as bars:beats:sixteenths, like "4:2:0" or "0:1:1". Beats are quarter notes.
 public enum MusicalLength {
     /// Parses "bars", "bars:beats" or "bars:beats:sixteenths" (dots work too). `nil` for text that is not

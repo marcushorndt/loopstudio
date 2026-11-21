@@ -201,6 +201,8 @@ struct RulerMenu: View {
         }
         Button("Remove Loop") { model.apply(.setLoop(loop: nil)) }.disabled(model.project.loop == nil)
         Divider()
+        Button("Insert Meter Change at Playhead") { model.insertMeterChange(at: model.currentTick) }
+        Divider()
         Button("Return to Start") { model.seek(to: 0) }
     }
 }

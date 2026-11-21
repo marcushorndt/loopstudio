@@ -343,18 +343,91 @@ private struct Ruler: View {
         Canvas { ctx, size in
             let ppb = model.pixelsPerBar
             // A label every 1, 2, 4, 8 ... bars, at least 36 points apart, also zoomed out far on a long piece.
+            // The bars follow the meter changes; a bar where the meter changes always has its number.
             var every = 1
             while Double(every) * ppb < 36, every < 1_024 { every *= 2 }
-            for bar in 0..<bars where bar % every == 0 {
-                let x = CGFloat(Double(bar) * ppb)
+            let map = model.meterMap
+            let changes = Set(map.changes.map(\.tick.rawValue))
+            for bar in map.bars(from: 0, to: xTick(size.width, model).rawValue + 1) where bar.index % every == 0 || changes.contains(bar.start) {
+                let x = tickX(Tick(bar.start), model)
                 ctx.fill(Path(CGRect(x: x, y: size.height - 10, width: 1, height: 10)), with: .color(Theme.dim))
-                ctx.draw(Text("\(bar + 1)").font(.system(size: 10)).foregroundStyle(Theme.dim), at: CGPoint(x: x + 4, y: 8), anchor: .leading)
+                ctx.draw(Text("\(bar.index + 1)").font(.system(size: 10)).foregroundStyle(Theme.dim), at: CGPoint(x: x + 4, y: 8), anchor: .leading)
             }
         }
         .background(Theme.panel)
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0).onChanged { model.seek(to: xTick($0.location.x, model)) })
+        .overlay(alignment: .topLeading) {
+            ForEach(model.project.timeSignatures.filter { $0.tick.rawValue > 0 }, id: \.tick) { change in
+                MeterMarker(change: change)
+            }
+        }
         .contextMenu { RulerMenu() }
+    }
+}
+
+/// A meter change in the ruler, beside its bar number. Drag it to another bar, click it to type the meter
+/// (or drag the numbers up and down), Delete in its menu removes it.
+private struct MeterMarker: View {
+    @Environment(AppModel.self) private var model
+    let change: TimeSignatureChange
+    @State private var editing = false
+    @State private var dragX: CGFloat = 0
+    @State private var numeratorText = ""
+    @State private var denominatorText = ""
+    @FocusState private var numeratorFocus: Bool
+    @FocusState private var denominatorFocus: Bool
+
+    var body: some View {
+        let x = tickX(change.tick, model) + dragX
+        Text("\(change.signature.numerator)/\(change.signature.denominator)")
+            .font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(Theme.background)
+            .padding(.horizontal, 3).padding(.vertical, 1)
+            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 3))
+            .fixedSize()
+            .offset(x: x + 22, y: 2)
+            .gesture(DragGesture(minimumDistance: 3)
+                .onChanged { dragX = $0.translation.width }
+                .onEnded { g in
+                    dragX = 0
+                    model.moveMeterChange(from: change.tick, to: xTick(tickX(change.tick, model) + g.translation.width, model))
+                })
+            .onTapGesture { editing = true }
+            .popover(isPresented: $editing, arrowEdge: .bottom) { editor }
+            .contextMenu {
+                Button("Edit Meter…") { editing = true }
+                Button("Delete Meter Change") { model.removeMeterChange(at: change.tick) }
+            }
+            .hint("Meter change at bar \(model.meterMap.position(change.tick.rawValue).bar). Drag it to another bar, click to type the meter.")
+    }
+
+    private var editor: some View {
+        let values = [1, 2, 4, 8, 16, 32]
+        return HStack(spacing: 4) {
+            TextField("", text: $numeratorText).textFieldStyle(.roundedBorder).frame(width: 40).focused($numeratorFocus)
+                .onSubmit { if let v = Int(numeratorText) { model.setMeterChange(at: change.tick, numerator: v) } }
+                .dragsValue(focus: $numeratorFocus, pixelsPerStep: 8) { n, _ in
+                    model.setMeterChange(at: change.tick, numerator: current.numerator + n)
+                }
+            Text("/")
+            TextField("", text: $denominatorText).textFieldStyle(.roundedBorder).frame(width: 40).focused($denominatorFocus)
+                .onSubmit { if let v = Int(denominatorText), values.contains(v) { model.setMeterChange(at: change.tick, denominator: v) } }
+                .dragsValue(focus: $denominatorFocus, pixelsPerStep: 14) { n, _ in
+                    let i = values.firstIndex(of: current.denominator) ?? 2
+                    model.setMeterChange(at: change.tick, denominator: values[min(values.count - 1, max(0, i + n))])
+                }
+        }
+        .padding(10)
+        .onAppear { numeratorText = "\(change.signature.numerator)"; denominatorText = "\(change.signature.denominator)" }
+        .onChange(of: current) { _, s in
+            if !numeratorFocus { numeratorText = "\(s.numerator)" }
+            if !denominatorFocus { denominatorText = "\(s.denominator)" }
+        }
+    }
+
+    /// The meter of this change as the project has it now (a drag in the editor changes it step by step).
+    private var current: TimeSignature {
+        model.project.timeSignatures.first { $0.tick == change.tick }?.signature ?? change.signature
     }
 }
 
@@ -416,7 +489,7 @@ private struct Lane: View {
     private func dropPlaceholder(_ m: DropMark) -> some View {
         let x = tickX(m.tick, model)
         let w = max(24, tickX(m.tick + m.length, model) - x)
-        let bar = m.tick.rawValue / model.barTicks + 1, beat = (m.tick.rawValue % model.barTicks) / Int64(Tick.perQuarter) + 1
+        let at = model.meterMap.position(m.tick.rawValue), bar = at.bar, beat = at.beat
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.accent.opacity(0.18))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
@@ -442,22 +515,22 @@ private struct Lane: View {
             Canvas { ctx, size in
                 let ppb = model.pixelsPerBar
                 // The grid lines: bars strong, the grid steps faint. Steps under 5 points apart stay unseen.
+                // The bars follow the meter changes.
                 let step = model.arrangementGrid
                 let stepPx = CGFloat(step) / CGFloat(model.barTicks) * ppb
-                let perBar = stepPx >= 5 ? Int(model.barTicks / step) : 0
                 // Zoomed out far, a bar line every 2, 4, 8 ... bars, at least 8 points apart.
                 var everyBars = 1
                 while Double(everyBars) * ppb < 8, everyBars < 1_024 { everyBars *= 2 }
-                var bar = 0
-                while CGFloat(Double(bar) * ppb) < size.width {
-                    let x = CGFloat(Double(bar) * ppb)
+                let map = model.meterMap
+                for bar in map.bars(from: 0, to: xTick(size.width, model).rawValue + 1) where bar.index % everyBars == 0 || map.changes.contains(where: { $0.tick.rawValue == bar.start }) {
+                    let x = tickX(Tick(bar.start), model)
                     ctx.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(.white.opacity(0.10)))
+                    let perBar = stepPx >= 5 && everyBars == 1 ? Int(bar.length / max(1, step)) : 0
                     if perBar > 1 {
                         for i in 1..<perBar {
                             ctx.fill(Path(CGRect(x: x + CGFloat(i) * stepPx, y: 0, width: 1, height: size.height)), with: .color(.white.opacity(0.04)))
                         }
                     }
-                    bar += everyBars
                 }
             }
             ForEach(track.clips, id: \.id) { clip in

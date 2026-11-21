@@ -220,3 +220,16 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     let out = SeamlessLoop.fold(samples, cycle: 100, fade: 50)
     #expect(out.count == 100 && out[0] == 100 && out[50] == 50 && out[99] == 99)
 }
+
+@Test func theMeterMapCountsBarsThroughChanges() {
+    // 4/4 for two bars, then 3/4, then 7/8 placed inside a 3/4 bar (a cut bar).
+    let map = MeterMap([TimeSignatureChange(tick: 0, signature: TimeSignature(4, 4)),
+                        TimeSignatureChange(tick: 7680, signature: TimeSignature(3, 4)),
+                        TimeSignatureChange(tick: 7680 + 2880 + 960, signature: TimeSignature(7, 8))])
+    #expect(map.bars(from: 0, to: 20_000).map(\.start) == [0, 3840, 7680, 10560, 11520, 14880, 18240])
+    #expect(map.bar(at: 10600).length == 960 && map.bar(at: 10600).index == 3)
+    #expect(map.position(7680 + 960) == (3, 2, 1))
+    #expect(map.position(11520 + 480) == (5, 2, 1))
+    #expect(map.start(ofBar: 5) == 14880 && map.nearestBarStart(14000) == 14880 && map.nearestBarStart(12000) == 11520)
+    #expect(MeterMap([]).bar(at: 5000).start == 3840)
+}

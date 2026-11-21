@@ -725,14 +725,49 @@ final class AppModel {
 
     func frame(_ tick: Tick) -> Int64 { project.tempoMap.frame(at: tick, sampleRate: sampleRate).rawValue }
 
-    /// "bar.beat.sixteenth", counted from 1.
+    /// The bars through the meter changes.
+    var meterMap: MeterMap { MeterMap(project.timeSignatures) }
+
+    /// "bar.beat.sixteenth", counted from 1, through the meter changes.
     func positionText() -> String {
-        let t = max(0, currentTick.rawValue)
-        let bar = t / barTicks + 1
-        let inBar = t % barTicks
-        let beat = inBar / Tick.perQuarter + 1
-        let sixteenth = (inBar % Tick.perQuarter) / (Tick.perQuarter / 4) + 1
-        return "\(bar). \(beat). \(sixteenth)"
+        let p = meterMap.position(max(0, currentTick.rawValue))
+        return "\(p.bar). \(p.beat). \(p.sixteenth)"
+    }
+
+    // MARK: Meter changes
+
+    /// A new meter change on the bar line nearest to `tick`, with the meter that holds there, ready to edit.
+    func insertMeterChange(at tick: Tick) {
+        let map = meterMap
+        let at = map.nearestBarStart(max(0, tick.rawValue))
+        guard at > 0, !project.timeSignatures.contains(where: { $0.tick.rawValue == at }) else { return }
+        let sig = map.bar(at: at).signature
+        apply(.setTimeSignatures(changes: project.timeSignatures + [TimeSignatureChange(tick: Tick(at), signature: sig)]), key: nil)
+    }
+
+    /// Moves a change to the bar line nearest to `tick`, counted in the meters without it.
+    func moveMeterChange(from old: Tick, to tick: Tick) {
+        guard old > 0, let change = project.timeSignatures.first(where: { $0.tick == old }) else { return }
+        let others = project.timeSignatures.filter { $0.tick != old }
+        let at = MeterMap(others).nearestBarStart(max(0, tick.rawValue))
+        guard at > 0, at != old.rawValue, !others.contains(where: { $0.tick.rawValue == at }) else { return }
+        apply(.setTimeSignatures(changes: others + [TimeSignatureChange(tick: Tick(at), signature: change.signature)]), key: nil)
+    }
+
+    /// The meter of the change at `tick` (the first one at tick 0 too). One undo step per drag or entry.
+    func setMeterChange(at tick: Tick, numerator: Int? = nil, denominator: Int? = nil) {
+        guard let i = project.timeSignatures.firstIndex(where: { $0.tick == tick }) else { return }
+        var changes = project.timeSignatures
+        let old = changes[i].signature
+        let n = min(32, max(1, numerator ?? old.numerator)), d = denominator ?? old.denominator
+        guard n != old.numerator || d != old.denominator else { return }
+        changes[i].signature = TimeSignature(n, d)
+        apply(.setTimeSignatures(changes: changes), key: "meter.\(tick.rawValue)")
+    }
+
+    func removeMeterChange(at tick: Tick) {
+        guard tick > 0, project.timeSignatures.contains(where: { $0.tick == tick }) else { return }
+        apply(.setTimeSignatures(changes: project.timeSignatures.filter { $0.tick != tick }), key: nil)
     }
 
     func timeText() -> String {
@@ -2456,6 +2491,8 @@ final class AppModel {
     func snap(_ tick: Tick, alt: Bool = false) -> Tick {
         guard snapNotes != alt else { return Tick(max(0, tick.rawValue)) }
         let grid = arrangementGrid
+        // A bar grid with meter changes snaps to the bar lines as they fall.
+        if grid >= barTicks, project.timeSignatures.count > 1 { return Tick(max(0, meterMap.nearestBarStart(tick.rawValue))) }
         return Tick(max(0, (tick.rawValue + grid / 2) / grid * grid))
     }
 

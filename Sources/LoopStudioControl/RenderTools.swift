@@ -22,7 +22,8 @@ public extension StandardTools {
                 "name": Schema.string("Base file name. Default: the project name. Made safe: lowercase letters, digits, underscore."),
                 "tempi": .object(["type": .string("array"), "items": .object(["type": .string("number")]),
                                   "description": .string("Tempi in BPM (20 to 999). Default: tempi from meditation.json, else [40, 45, 50, 55].")]),
-                "tailSeconds": Schema.number("Seconds after the arrangement end (reverb tail), 0 to 600. Default 0."),
+                "tailSeconds": Schema.number("Seconds after the arrangement end (reverb tail), 0 to 600. Default 0. For a loop: the crossfade length (default 12)."),
+                "loop": .object(["type": .string("boolean"), "description": .string("Write files that loop seamlessly: the piece plays three times, the middle cycle is kept, and the sound after its end crosses into its start. Default: the loop field of meditation.json, false without one.")]),
                 "normalize": bool("Normalize loudness and limit the true peak. Default true. false keeps the rendered level."),
                 "targetLUFS": Schema.number("Integrated loudness to reach, -40 to -5. Default -16."),
                 "ceilingDb": Schema.number("True-peak ceiling in dBTP, -12 to 0. Default -1."),
@@ -47,6 +48,7 @@ public extension StandardTools {
                 options.tempi = list.compactMap(\.doubleValue)
             }
             options.tailSeconds = args.optionalDouble("tailSeconds") ?? 0
+            options.loop = args.raw["loop"]?.boolValue
             options.normalize = args.raw["normalize"]?.boolValue ?? true
             options.mastering = Mastering.Settings(targetLUFS: args.optionalDouble("targetLUFS") ?? -16,
                                                    ceilingDb: args.optionalDouble("ceilingDb") ?? -1)

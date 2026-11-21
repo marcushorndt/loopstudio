@@ -1,10 +1,11 @@
 import Foundation
 
-/// The recipe of a meditation piece for breath practice (the yogasphere app). The breath is the clock: one bar is
+/// The recipe of a meditation piece for breath practice (the yogasphere app). The breath is the clock: two bars are
 /// one breath cycle (`beatsPerBreath` beats, half in, half out), and a soft sign (a bowl, a gong, a chime or a tine)
 /// marks the start of the inhale every `signEvery` breaths. The harmony is a loop of two to four chords over a
-/// drone on the root; the only development is in the sound (a filter that opens and closes over minutes, a high
-/// layer that comes and goes). The piece is written in beats, so each tempo of `tempi` renders the same notes.
+/// drone on the root. A form (arch, wave, drift or rise) moves the piece from a home state into a development, with
+/// a second chord loop, and back home; a looping piece ends as it starts, so the app can play it again seamlessly.
+/// The piece is written in beats, so each tempo of `tempi` renders the same notes.
 ///
 /// Fields left out (nil) are chosen from `seed`. `Meditation.resolve` fills them in, so a saved recipe
 /// (`meditation.json` in the project) names every choice and makes the same piece again.
@@ -15,7 +16,7 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var tempi: [Double]
     /// Beats per breath cycle: 6 is 3 beats in and 3 beats out (the yogasphere app).
     public var beatsPerBreath: Int
-    /// The length in breath cycles. 188 cycles of 6 beats are 28 minutes at 40 BPM and 20.5 minutes at 55 BPM.
+    /// The length in breath cycles. 72 cycles of 6 beats are 10.8 minutes at 40 BPM and 7.9 minutes at 55 BPM.
     public var breaths: Int
     /// The root as a note name ("D", "Eb", "F#").
     public var key: String?
@@ -25,8 +26,8 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var progression: [Int]?
     /// How many chords the seed picks when `progression` is nil: 2 to 4.
     public var chords: Int
-    /// Breaths per chord.
-    public var breathsPerChord: Int
+    /// Breaths per chord. Nil: from the seed (3, 4 or 6).
+    public var breathsPerChord: Int?
     /// Each chord also has the ninth (a softer, open sound).
     public var addNinth: Bool?
     /// "bowl", "gong", "chime" or "tine".
@@ -51,24 +52,33 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var space: Double
     /// Breaths between the flute phrases (two or three long notes from the chord, on the exhale); 0 leaves it out.
     public var flute: Int
+    /// The piece ends as it starts (no fades), so a player can loop it; render_variants then folds the end into
+    /// the start. False: a fade-in and a fade-out, for a piece that plays once.
+    public var loop: Bool
+    /// The shape of the development: "arch", "wave", "drift" or "rise". Nil: from the seed.
+    public var form: String?
+    /// The second chord loop, which sounds in the development, as scale degrees. Nil: from the seed.
+    public var development: [Int]?
 
-    public init(name: String, seed: UInt64, tempi: [Double] = [40, 45, 50, 55], beatsPerBreath: Int = 6, breaths: Int = 188,
-                key: String? = nil, mode: String? = nil, progression: [Int]? = nil, chords: Int = 2, breathsPerChord: Int = 4,
+    public init(name: String, seed: UInt64, tempi: [Double] = [40, 45, 50, 55], beatsPerBreath: Int = 6, breaths: Int = 72,
+                key: String? = nil, mode: String? = nil, progression: [Int]? = nil, chords: Int = 2, breathsPerChord: Int? = nil,
                 addNinth: Bool? = nil, sign: String? = nil, signEvery: Int = 1, signOctave: Int? = nil, signLevel: Double = 0,
                 introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16, motion: Double = 0.6,
-                exhale: Bool = false, space: Double = 0.7, flute: Int = 0) {
+                exhale: Bool = false, space: Double = 0.7, flute: Int = 0, loop: Bool = true, form: String? = nil,
+                development: [Int]? = nil) {
         self.name = name; self.seed = seed; self.tempi = tempi; self.beatsPerBreath = beatsPerBreath; self.breaths = breaths
         self.key = key; self.mode = mode; self.progression = progression; self.chords = chords; self.breathsPerChord = breathsPerChord
         self.addNinth = addNinth; self.sign = sign; self.signEvery = signEvery; self.signOctave = signOctave; self.signLevel = signLevel
         self.introBreaths = introBreaths; self.outroBreaths = outroBreaths; self.airBlock = airBlock
         self.motion = motion
         self.exhale = exhale; self.space = space; self.flute = flute
+        self.loop = loop; self.form = form; self.development = development
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, seed, tempi, beatsPerBreath, breaths, key, mode, progression, chords, breathsPerChord, addNinth
         case sign, signEvery, signOctave, signLevel, introBreaths, outroBreaths, airBlock, motion
-        case exhale, space, flute
+        case exhale, space, flute, loop, form, development
     }
 
     /// Every field but `name` and `seed` may be left out of a JSON recipe.
@@ -83,7 +93,7 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
         mode = try c.decodeIfPresent(String.self, forKey: .mode)
         progression = try c.decodeIfPresent([Int].self, forKey: .progression)
         chords = try c.decodeIfPresent(Int.self, forKey: .chords) ?? d.chords
-        breathsPerChord = try c.decodeIfPresent(Int.self, forKey: .breathsPerChord) ?? d.breathsPerChord
+        breathsPerChord = try c.decodeIfPresent(Int.self, forKey: .breathsPerChord)
         addNinth = try c.decodeIfPresent(Bool.self, forKey: .addNinth)
         sign = try c.decodeIfPresent(String.self, forKey: .sign)
         signEvery = try c.decodeIfPresent(Int.self, forKey: .signEvery) ?? d.signEvery
@@ -95,6 +105,9 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
         exhale = try c.decodeIfPresent(Bool.self, forKey: .exhale) ?? d.exhale
         space = try c.decodeIfPresent(Double.self, forKey: .space) ?? d.space
         flute = try c.decodeIfPresent(Int.self, forKey: .flute) ?? d.flute
+        loop = try c.decodeIfPresent(Bool.self, forKey: .loop) ?? d.loop
+        form = try c.decodeIfPresent(String.self, forKey: .form)
+        development = try c.decodeIfPresent([Int].self, forKey: .development)
         motion = try c.decodeIfPresent(Double.self, forKey: .motion) ?? d.motion
     }
 }
@@ -139,7 +152,8 @@ public enum Meditation {
         guard (2...16).contains(r.beatsPerBreath) else { throw Failure("beatsPerBreath must be 2 to 16") }
         guard (8...2000).contains(r.breaths) else { throw Failure("breaths must be 8 to 2000") }
         guard (1...2).contains(r.signEvery) else { throw Failure("signEvery must be 1 or 2") }
-        guard (1...64).contains(r.breathsPerChord) else { throw Failure("breathsPerChord must be 1 to 64") }
+        if let n = r.breathsPerChord, !(1...64).contains(n) { throw Failure("breathsPerChord must be 1 to 64") }
+        if r.loop, r.breaths < 24 { throw Failure("a looping piece needs at least 24 breaths") }
         guard (2...4).contains(r.chords) else { throw Failure("chords must be 2 to 4") }
         guard (0...1).contains(r.motion) else { throw Failure("motion must be 0 to 1") }
         guard (-24...12).contains(r.signLevel) else { throw Failure("signLevel must be -24 to 12 dB") }
@@ -163,7 +177,38 @@ public enum Meditation {
         if r.addNinth == nil { r.addNinth = ninth }
         if r.sign == nil { r.sign = sign }
         guard let s = r.sign, signs.contains(s) else { throw Failure("sign must be one of \(signs.joined(separator: ", "))") }
+        // The form's choices come from a source of their own, after all the others.
+        var formRng = SeededRandom(r.seed ^ 0x666F_726D)
+        let formPick = forms[formRng.int(forms.count)], perChord = [3, 4, 4, 6][formRng.int(4)], devPick = formRng.int(1000)
+        if r.form == nil { r.form = formPick }
+        guard let f = r.form, forms.contains(f) else { throw Failure("form must be one of \(forms.joined(separator: ", "))") }
+        if r.breathsPerChord == nil { r.breathsPerChord = perChord }
+        if r.development == nil {
+            // Another calm loop of the same mode, which shares the key's chords but not the home loop's order.
+            let all = options.keys.sorted().flatMap { options[$0]! }.filter { $0 != p }
+            var dev = all.isEmpty ? Array(p.reversed()) : all[devPick % all.count]
+            // The development starts on another chord than home, so its start is heard.
+            if dev.first == p.first { dev = Array(dev.dropFirst()) + [dev[0]] }
+            r.development = dev
+        }
+        guard let dev = r.development, (2...4).contains(dev.count), dev.allSatisfy({ (1...7).contains($0) }) else {
+            throw Failure("development must be 2 to 4 scale degrees from 1 to 7")
+        }
         return r
+    }
+
+    /// The forms of the development. Each starts and ends in the same home state.
+    public static let forms = ["arch", "wave", "drift", "rise"]
+
+    /// The intensity of a form over the piece, as (position 0...1, intensity 0...1), and where the second chord loop
+    /// sounds. Home is the first and the last value.
+    static func formShape(_ name: String) -> (points: [(Double, Double)], development: ClosedRange<Double>) {
+        switch name {
+        case "wave": return ([(0, 0.2), (0.1, 0.2), (0.28, 0.6), (0.4, 0.25), (0.52, 0.25), (0.72, 0.9), (0.88, 0.2), (1, 0.2)], 0.6...0.84)
+        case "drift": return ([(0, 0.35), (0.12, 0.35), (0.3, 0), (0.46, 0), (0.68, 0.8), (0.86, 0.35), (1, 0.35)], 0.5...0.8)
+        case "rise": return ([(0, 0.15), (0.08, 0.15), (0.62, 1), (0.72, 0.9), (0.93, 0.15), (1, 0.15)], 0.48...0.76)
+        default: return ([(0, 0.2), (0.18, 0.2), (0.45, 0.85), (0.7, 0.85), (0.9, 0.2), (1, 0.2)], 0.42...0.74)
+        }
     }
 
     /// The name of the chord on a scale degree of the recipe's key and mode, such as "Dm" or "Bb(add9)".
@@ -278,8 +323,46 @@ public enum Meditation {
             roomTracks = [hall, tape]
         }
 
+        // The form: an intensity from 0 to 1 over the piece, the same at the start and the end (home). The pad's
+        // level and filter, the drone's filter, the high layer and the flute follow it.
+        var formRng = SeededRandom(r.seed ^ 0x7368_6170_65)
+        let shape = formShape(r.form!)
+        let bpc = r.breathsPerChord!
+        var formPoints: [(breath: Double, value: Double)] = []
+        for (i, (x, v)) in shape.points.enumerated() {
+            let edge = i == 0 || i == shape.points.count - 1
+            let jx = edge ? x : x + (formRng.double() - 0.5) * 0.06
+            let jv = edge ? v : min(1, max(0, v + (formRng.double() - 0.5) * 0.12))
+            formPoints.append(((jx * Double(r.breaths)).rounded(), jv))
+        }
+        formPoints.sort { $0.breath < $1.breath }
+        /// The form's intensity at a breath (a fraction is fine), straight between its points.
+        func intensity(_ b: Double) -> Double {
+            guard let next = formPoints.firstIndex(where: { $0.breath >= b }) else { return formPoints.last!.value }
+            guard next > 0 else { return formPoints[0].value }
+            let p0 = formPoints[next - 1], p1 = formPoints[next]
+            return p1.breath == p0.breath ? p1.value : p0.value + (p1.value - p0.value) * (b - p0.breath) / (p1.breath - p0.breath)
+        }
+        /// A lane that follows the form: a point on each form point and halfway between, eased.
+        func formLane(_ value: (Double) -> Double) -> [AutomationPoint] {
+            var breaths = Set(formPoints.map(\.breath))
+            for i in 1..<formPoints.count { breaths.insert(((formPoints[i - 1].breath + formPoints[i].breath) / 2).rounded()) }
+            return breaths.filter { $0 >= 0 && $0 <= Double(r.breaths) }.sorted().map {
+                AutomationPoint(tick: Tick(Int64($0) * breath), value: value(intensity($0)), curve: .easeInOut)
+            }
+        }
+
+        // The sections: home, the development with its own chord loop (lifted a little), home again. The last home
+        // section is a whole number of home loops, so a looping piece ends on the loop's last chord and starts again
+        // on its first.
+        var devStart = Int((shape.development.lowerBound * Double(r.breaths) / Double(bpc)).rounded()) * bpc
+        var devEnd = Int((shape.development.upperBound * Double(r.breaths) / Double(bpc)).rounded()) * bpc
+        let homeCycle = bpc * r.progression!.count
+        devEnd = r.breaths - max(homeCycle, (r.breaths - devEnd) / homeCycle * homeCycle)
+        if devEnd - devStart < bpc * r.development!.count { devStart = max(bpc, devEnd - bpc * r.development!.count) }
+
         // Drone: the root, low, the whole piece, with its fifth inside the sound.
-        let bodyEnd = total - Int64(r.outroBreaths) * breath
+        let bodyEnd = r.loop ? total : total - Int64(r.outroBreaths) * breath
         let droneBase = 36 + root   // octave 2
         let drone = slot("drone", [
             "shape": 0.12, "unison": 4, "detune": 6, "spread": 0.5, "sub": 0.45, "fifth": 0.3, "shimmer": 0.05, "noise": 0.03,
@@ -295,29 +378,38 @@ public enum Meditation {
             (2, "A", "Octave", 0.3), (2, "B", "M3 Depth", 0.6),
             (3, "A", "Pan", 0.25), (3, "B", "M1 Rate", 0.35),
         ])) { $1 })
-        let droneEnd = total - breath * 2
-        let droneTrack = Track(id: TrackID(uuid()), name: "Drone", kind: .midi, colorIndex: 4, volumeDb: -4,
-                               clips: [clip("Drone", [note(0, droneEnd, droneBase, 90), note(0, droneEnd, droneBase + 12, 70)])],
+        let droneEnd = r.loop ? total : total - breath * 2
+        let droneUpper = [12, 12, 19][formRng.int(3)]
+        var droneTrack = Track(id: TrackID(uuid()), name: "Drone", kind: .midi, colorIndex: 4, volumeDb: -4,
+                               clips: [clip("Drone", [note(0, droneEnd, droneBase, 90), note(0, droneEnd, droneBase + droneUpper, droneUpper == 12 ? 70 : 58)])],
                                devices: [drone], sends: sends(space: -14, hall: -18, tape: -40))
+        droneTrack.automation = [AutomationLane(id: LaneID(roomIDs.uuid()), target: ParameterAddress(node: drone.id.rawValue, parameter: "cutoff"),
+                                                points: formLane { (650 * (0.85 + 0.4 * $0)).rounded() })]
 
         // Pad: the chord loop, each chord for `breathsPerChord` breaths, voiced close to the one before.
-        let segment = Int64(r.breathsPerChord) * breath
+        let segment = Int64(bpc) * breath
         var padNotes: [MIDINote] = []
         var previous: [Int] = []
-        var t: Int64 = 0, index = 0
+        /// Where each chord sounds, for the layers that follow the harmony.
+        var chordSpans: [(start: Int64, length: Int64, degree: Int)] = []
         let chordTones: (Int) -> [Int] = { d in
             var tones = [degree(d, base: 48 + root), degree(d + 2, base: 48 + root), degree(d + 4, base: 48 + root)]
             if r.addNinth! { tones.append(degree(d + 8, base: 48 + root)) }
             return tones
         }
-        while t < bodyEnd {
-            let d = r.progression![index % r.progression!.count]
-            let voiced = voice(chordTones(d), near: previous, low: 50, high: 77)
-            let length = min(segment, bodyEnd - t)
-            for p in voiced { padNotes.append(note(t, length, p, 72 + rng.int(6))) }
-            previous = voiced
-            t += segment
-            index += 1
+        for (from, to, loop, lift) in [(0, devStart, r.progression!, 0), (devStart, devEnd, r.development!, 3), (devEnd, r.breaths, r.progression!, 0)] where to > from {
+            var t = Int64(from) * breath, index = 0
+            let end = min(Int64(to) * breath, bodyEnd)
+            while t < end {
+                let d = loop[index % loop.count]
+                let voiced = voice(chordTones(d), near: previous, low: 50 + lift, high: 77 + lift)
+                let length = min(segment, end - t)
+                for p in voiced { padNotes.append(note(t, length, p, 72 + rng.int(6))) }
+                chordSpans.append((t, length, d))
+                previous = voiced
+                t += segment
+                index += 1
+            }
         }
         let pad = slot("drone", [
             "shape": 0.42, "unison": 5, "detune": 11, "spread": 0.85, "sub": 0, "fifth": 0, "shimmer": 0.12, "noise": 0.04,
@@ -332,34 +424,34 @@ public enum Meditation {
             (2, "A", "Detune", 0.5), (2, "B", "M1 Rate", 0.5),
             (3, "A", "Level", -0.18), (3, "B", "M2 Depth", 0.4),
         ])) { $1 })
-        // The development: the pad's filter opens and closes over minutes, never more than a little at a time.
-        var cutoffPoints: [AutomationPoint] = []
-        var level = 1.0
-        var at: Int64 = 0
-        let step = Int64(max(8, r.breathsPerChord * 2)) * breath
-        while at <= total {
-            cutoffPoints.append(AutomationPoint(tick: Tick(at), value: (1_300 * level).rounded(), curve: .easeInOut))
-            level = min(1.6, max(0.65, level + (rng.double() - 0.5) * 0.5))
-            at += step
-        }
-        var padTrack = Track(id: TrackID(uuid()), name: "Pad", kind: .midi, colorIndex: 6, volumeDb: -5,
+        // The development: the pad grows and opens with the form, and goes back.
+        let padLevel: (Double) -> Double = { e in ((-2 + 20 * log10(0.35 + 0.65 * e)) * 10).rounded() / 10 }
+        var padTrack = Track(id: TrackID(uuid()), name: "Pad", kind: .midi, colorIndex: 6, volumeDb: padLevel(formPoints[0].value),
                              clips: [clip("Chords", padNotes)], devices: [pad], sends: sends(space: -6, hall: -10, tape: -22))
-        padTrack.automation = [AutomationLane(id: LaneID(uuid()), target: ParameterAddress(node: pad.id.rawValue, parameter: "cutoff"), points: cutoffPoints)]
+        // A little life in the filter, but the end meets the start.
+        var padCutoff = formLane { (950 + 1_250 * $0) * (0.94 + 0.12 * formRng.double()) }.map { var p = $0; p.value = p.value.rounded(); return p }
+        padCutoff[padCutoff.count - 1].value = padCutoff[0].value
+        padTrack.automation = [
+            AutomationLane(id: LaneID(uuid()), target: ParameterAddress(node: pad.id.rawValue, parameter: "cutoff"), points: padCutoff),
+            AutomationLane(id: LaneID(roomIDs.uuid()), target: ParameterAddress(node: padTrack.id.rawValue, parameter: "volume"), points: formLane(padLevel)),
+        ]
 
-        // Air: a high fifth and ninth that come and go in blocks: the second texture change.
+        // Air: two high tones of each chord where the form is strong: the second texture, in the development.
         var airNotes: [MIDINote] = []
+        let airTones = [(4, 8), (2, 4), (4, 7), (2, 8)][formRng.int(4)]
         if r.airBlock > 0 {
-            let block = Int64(r.airBlock) * breath
-            var b = Int64(r.introBreaths) * breath + block
-            var on = true
-            while b + block <= bodyEnd {
-                if on {
-                    airNotes.append(note(b, block, degree(5, base: 72 + root), 64))
-                    airNotes.append(note(b, block, degree(9, base: 72 + root), 56))
+            for span in chordSpans where intensity((Double(span.start) + Double(span.length) / 2) / Double(breath)) >= 0.5 {
+                for (k, step) in [airTones.0, airTones.1].enumerated() {
+                    var p = degree(span.degree + step, base: 72 + root)
+                    while p < 74 { p += 12 }
+                    while p > 93 { p -= 12 }
+                    // The same tone on in the next chord holds on, without a new attack.
+                    if let i = airNotes.lastIndex(where: { Int($0.pitch) == p && $0.tick.rawValue + $0.length.rawValue == span.start }) {
+                        airNotes[i].length = Tick(airNotes[i].length.rawValue + span.length)
+                    } else {
+                        airNotes.append(note(span.start, span.length, p, k == 0 ? 64 : 56))
+                    }
                 }
-                // Mostly every other block, sometimes two in a row: the seed decides.
-                on = on ? rng.int(4) == 0 : rng.int(3) != 0
-                b += block
             }
         }
         let air = slot("drone", [
@@ -388,7 +480,7 @@ public enum Meditation {
         var b = 0
         var exhaleRng = SeededRandom(r.seed ^ 0x6578_6861_6C65)
         let half = Int64(r.beatsPerBreath / 2) * Tick.perQuarter
-        while b < r.breaths - 1 {
+        while b < (r.loop ? r.breaths : r.breaths - 1) {
             signNotes.append(note(Int64(b) * breath, Tick.perQuarter, signPitch, 84 + rng.int(5)))
             // The exhale: a fourth lower and softer, on the first beat of the second bar.
             if r.exhale, r.beatsPerBreath % 2 == 0 {
@@ -408,9 +500,20 @@ public enum Meditation {
 
         // The fade-in: the tracks rise over the intro (the sign is there from the first breath, as the clock).
         let intro = Int64(r.introBreaths) * breath
+        // A looping piece has no fades: it starts and ends at home.
         func fadeIn(_ track: inout Track) {
-            guard intro > 0 else { return }
-            let lane = AutomationLane(id: LaneID(uuid()), target: ParameterAddress(node: track.id.rawValue, parameter: "volume"),
+            guard intro > 0, !r.loop else { return }
+            let target = ParameterAddress(node: track.id.rawValue, parameter: "volume")
+            if let i = track.automation.firstIndex(where: { $0.target == target }) {
+                // A lane of the form: it starts from silence and joins the form at the end of the intro.
+                let at = Double(r.introBreaths)
+                var points = track.automation[i].points.filter { $0.tick.rawValue > intro }
+                points.insert(AutomationPoint(tick: Tick(intro), value: padLevel(intensity(at)), curve: .easeInOut), at: 0)
+                points.insert(AutomationPoint(tick: 0, value: -40, curve: .easeOut), at: 0)
+                track.automation[i].points = points
+                return
+            }
+            let lane = AutomationLane(id: LaneID(uuid()), target: target,
                                       points: [AutomationPoint(tick: 0, value: -40, curve: .easeOut), AutomationPoint(tick: Tick(intro), value: track.volumeDb)])
             track.automation.append(lane)
         }
@@ -420,9 +523,12 @@ public enum Meditation {
         if r.flute > 0 {
             var fluteRng = SeededRandom(r.seed ^ 0x666C_7574_65)
             var fluteNotes: [MIDINote] = []
-            var fb = r.introBreaths + max(2, r.flute / 2)
-            while fb + 5 < r.breaths - r.outroBreaths {
-                let d = r.progression![(fb / r.breathsPerChord) % r.progression!.count]
+            var fb = (r.loop ? 0 : r.introBreaths) + max(2, r.flute / 2)
+            while fb + 5 < (r.loop ? r.breaths - 2 : r.breaths - r.outroBreaths) {
+                // Only where the form is strong: the flute belongs to the development.
+                guard intensity(Double(fb)) >= 0.55 else { fb += 2; continue }
+                let tick = Int64(fb) * breath + half
+                let d = chordSpans.last { $0.start <= tick }?.degree ?? r.progression![0]
                 let tones = [d, d + 2, d + 4, d + 1].map { t -> Int in
                     var p = degree(t, base: 60 + root)
                     while p < 72 { p += 12 }

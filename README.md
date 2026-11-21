@@ -87,9 +87,11 @@ plays any more leaves the project when it is saved.
 
 **Meditation music.** `loopstudio compose` (and the MCP tool `compose_meditation`) writes a complete piece
 for breath practice from a short recipe: two 3/4 bars are one breath (in, out), a bell marks the inhale
-(optionally a lower one the exhale), a drone holds the root, a pad loops two to four chords, a high layer
-comes and goes, an optional flute plays rare phrases, a Hall reverb and a Tape echo bus make the room, and
-a master chain ends in a limiter. The
+(optionally a lower one the exhale), a drone holds the root, and a pad loops two to four chords. A form (arch,
+wave, drift or rise) takes the piece from home into a development with a second chord loop, a high layer
+and an optional flute, and back home. A Hall reverb and a Tape echo bus make the room, and a master chain ends
+in a limiter. A piece is about 10 minutes long and loops seamlessly: `render-variants` renders it three times
+and folds the sound after the end into the start. The
 seed picks the key, the mode, the chords and the bell, so a new piece needs only a new seed. The skill
 `loopstudio-meditation` holds the principles and the steps up to one MP3 per tempo.
 

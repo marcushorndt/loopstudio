@@ -39,6 +39,8 @@ public enum TempoVariants {
         public var keepWAV = false
         public var overwrite = false
         public var artist: String?
+        /// Render a file that loops seamlessly. Nil: the `loop` of meditation.json (false without one).
+        public var loop: Bool?
 
         public init(folder: URL) { self.folder = folder }
     }
@@ -88,11 +90,25 @@ public enum TempoVariants {
         let artist = options.artist ?? recipe?["artist"]?.stringValue
         var files: [JSONValue] = []
         var beats: Double?
+        let loop = options.loop ?? recipe?["loop"]?.boolValue ?? false
+        // A looping piece crosses from the sound after its end into its start over this many seconds.
+        let loopFade = tail > 0 ? tail : 12
 
         for bpm in tempi {
             let label = bpmText(bpm)
             progress("\(label) BPM: rendering")
             var variant = project
+            var cycleTicks: Int64 = 0
+            if loop {
+                if let breaths = recipe?["breaths"]?.intValue, let perBreath = recipe?["beatsPerBreath"]?.intValue, breaths > 0, perBreath > 0 {
+                    cycleTicks = Int64(breaths * perBreath) * Tick.perQuarter
+                } else {
+                    cycleTicks = project.tracks.flatMap(\.clips).map { $0.start.rawValue + $0.length.rawValue }.max() ?? 0
+                }
+                guard cycleTicks > 0 else { throw ToolFailure("nothing to loop: the project has no clips") }
+                // Three cycles in a row: the middle one has the first cycle's tails before it and the third after it.
+                variant = SeamlessLoop.repeated(project, every: cycleTicks, times: 3)
+            }
             variant.tempoMap = TempoMap(bpm: bpm)
             let prepared = await OfflineRender.prepare(variant, bank: loaded.bank)
             let tailFrames = Int64((tail * variant.sampleRate).rounded())
@@ -102,9 +118,27 @@ public enum TempoVariants {
             if let breaths = recipe?["breaths"]?.intValue, let perBreath = recipe?["beatsPerBreath"]?.intValue, breaths > 0, perBreath > 0 {
                 end = variant.tempoMap.frame(at: Tick(Int64(breaths * perBreath) * Tick.perQuarter), sampleRate: variant.sampleRate).rawValue
             }
-            let pieceEnd = end
-            var audio = withExtendedLifetime(prepared.host) {
-                Bounce.render(prepared.plan, startFrame: 0, endFrame: pieceEnd + tailFrames)
+            var pieceEnd = end
+            var audio: RenderedAudio
+            if loop {
+                let rate = variant.sampleRate
+                let cycleStart = Int(variant.tempoMap.frame(at: Tick(cycleTicks), sampleRate: rate).rawValue)
+                let cycleEnd = Int(variant.tempoMap.frame(at: Tick(2 * cycleTicks), sampleRate: rate).rawValue)
+                let fadeFrames = min(Int((loopFade * rate).rounded()), (cycleEnd - cycleStart) / 4)
+                let whole = withExtendedLifetime(prepared.host) {
+                    Bounce.render(prepared.plan, startFrame: 0, endFrame: Int64(cycleEnd + fadeFrames))
+                }
+                guard whole.frames >= cycleEnd + fadeFrames else { throw ToolFailure("the loop render came out short") }
+                let cycle = cycleEnd - cycleStart
+                audio = RenderedAudio(left: SeamlessLoop.fold(Array(whole.left[cycleStart..<(cycleEnd + fadeFrames)]), cycle: cycle, fade: fadeFrames),
+                                      right: SeamlessLoop.fold(Array(whole.right[cycleStart..<(cycleEnd + fadeFrames)]), cycle: cycle, fade: fadeFrames),
+                                      sampleRate: rate)
+                pieceEnd = Int64(cycleStart)
+            } else {
+                let renderEnd = pieceEnd + tailFrames
+                audio = withExtendedLifetime(prepared.host) {
+                    Bounce.render(prepared.plan, startFrame: 0, endFrame: renderEnd)
+                }
             }
             guard audio.frames > 0 else { throw ToolFailure("nothing to render: the project has no clips on audible tracks") }
             for w in prepared.plan.warnings + prepared.warnings where !warnings.contains(w) { warnings.append(w) }
@@ -178,7 +212,9 @@ public enum TempoVariants {
             "normalize": .bool(options.normalize),
             "targetLUFS": .number(m.targetLUFS),
             "ceilingDb": .number(m.ceilingDb),
-            "tailSeconds": .number(tail),
+            "tailSeconds": .number(loop ? 0 : tail),
+            "loop": .bool(loop),
+            "loopCrossfadeSeconds": .number(loop ? loopFade : 0),
             "format": .string(options.mp3 ? "mp3" : "wav"),
         ]
         if options.mp3, let lame {

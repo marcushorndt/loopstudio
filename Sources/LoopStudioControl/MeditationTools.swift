@@ -63,7 +63,12 @@ public enum MeditationWriter {
             let seconds = Meditation.breathSeconds(r, bpm: bpm) * Double(r.breaths)
             lengths[bpm == bpm.rounded() ? "\(Int(bpm))" : "\(bpm)"] = .number((seconds / 60 * 10).rounded() / 10)
         }
-        return .object([
+        var tracks = ["Drone", "Pad", "Air"]
+        if r.flute > 0 { tracks.append("Flute") }
+        tracks += ["Breath", "Space"]
+        if r.space > 0 { tracks += ["Hall", "Tape"] }
+        let development = (r.development ?? []).map { Meditation.chordName(r, degree: $0) }
+        var out: [String: JSONValue] = [
             "path": .string(path.path),
             "name": .string(r.name),
             "seed": .number(Double(r.seed)),
@@ -71,7 +76,7 @@ public enum MeditationWriter {
             "mode": .string(r.mode ?? ""),
             "progression": .array((r.progression ?? []).map { .number(Double($0)) }),
             "chords": .array(chords.map { .string($0) }),
-            "breathsPerChord": .number(Double(r.breathsPerChord)),
+            "breathsPerChord": .number(Double(r.breathsPerChord ?? 0)),
             "sign": .string(r.sign ?? ""),
             "signEvery": .number(Double(r.signEvery)),
             "signLevel": .number(r.signLevel),
@@ -83,9 +88,13 @@ public enum MeditationWriter {
             "breaths": .number(Double(r.breaths)),
             "tempi": .array(r.tempi.map { .number($0) }),
             "minutesPerTempo": .object(lengths),
-            "tracks": .array((["Drone", "Pad", "Air"] + (r.flute > 0 ? ["Flute"] : []) + ["Breath", "Space"]
-                              + (r.space > 0 ? ["Hall", "Tape"] : [])).map { .string($0) }),
-        ])
+            "tracks": .array(tracks.map { .string($0) }),
+        ]
+        out["form"] = .string(r.form ?? "")
+        out["loop"] = .bool(r.loop)
+        out["development"] = .array((r.development ?? []).map { .number(Double($0)) })
+        out["developmentChords"] = .array(development.map { .string($0) })
+        return .object(out)
     }
 }
 
@@ -115,13 +124,16 @@ public extension StandardTools {
                     "tempi": .object(["type": .string("array"), "items": .object(["type": .string("number")]),
                                       "description": .string("Delivery tempi in BPM. Default [40, 45, 50, 55]. The project opens at the first.")]),
                     "beatsPerBreath": int("Beats per breath cycle. Default 6 (3 in, 3 out)."),
-                    "breaths": int("Length in breath cycles. Default 188."),
+                    "breaths": int("Length in breath cycles. Default 72 (about 8 to 11 minutes at 55 to 40 BPM)."),
                     "key": Schema.string("Root note name: C, D, Eb, F#... Default: from the seed."),
                     "mode": Schema.string("ionian, dorian, lydian, mixolydian or aeolian. Default: from the seed."),
                     "progression": .object(["type": .string("array"), "items": .object(["type": .string("integer")]),
                                             "description": .string("Chord loop as scale degrees 1-7, 2 to 4 chords. Default: a calm loop from the seed.")]),
                     "chords": int("How many chords the seed picks when progression is left out: 2 to 4. Default 2."),
-                    "breathsPerChord": int("Breaths per chord. Default 4."),
+                    "breathsPerChord": int("Breaths per chord. Default: from the seed (3, 4 or 6)."),
+                    "loop": .object(["type": .string("boolean"), "description": .string("The piece ends as it starts, with no fades, so a player can loop it seamlessly; render_variants folds the end into the start. Default true. False: a fade-in and a fade-out.")]),
+                    "form": .object(["type": .string("string"), "enum": .array(Meditation.forms.map { .string($0) }), "description": .string("The shape of the development, from home and back home: arch (one rise), wave (two swells), drift (thins out to drone and bell, then blooms), rise (a long climb, a quicker return). Default: from the seed.")]),
+                    "development": .object(["type": .string("array"), "items": .object(["type": .string("integer")]), "description": .string("The second chord loop, which sounds in the development, as 2 to 4 scale degrees. Default: from the seed.")]),
                     "addNinth": .object(["type": .string("boolean"), "description": .string("Add the ninth to each chord. Default: from the seed.")]),
                     "sign": Schema.string("The breath sign: bowl, gong, chime or tine. Default: from the seed."),
                     "signEvery": int("A sign every 1 or 2 breaths. Default 1."),

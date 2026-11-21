@@ -14,13 +14,13 @@ func usage() -> Never {
       loopstudio info <project.loopstudio>
       loopstudio compose <new.loopstudio | folder of pieces> [--recipe recipe.json] [--seed N] [--name x] [--key D] [--mode dorian]
                  [--sign bowl|gong|chime|tine] [--every 1|2] [--sign-level dB] [--motion 0-1] [--exhale] [--space 0-1] [--flute breaths]
-             [--breaths 188] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
+             [--breaths 72] [--form arch|wave|drift|rise] [--no-loop] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
                  a meditation piece for breath practice; the recipe goes to <project>/meditation.json
       loopstudio units
       loopstudio devices
       loopstudio midi
       loopstudio mcp [--project <project.loopstudio>] [--files | --live]
-      loopstudio render-variants <project.loopstudio> [--out <folder>] [--tempi 40,45,50,55] [--name x] [--lufs -16 | --no-normalize]
+      loopstudio render-variants <project.loopstudio> [--out <folder>] [--tempi 40,45,50,55] [--name x] [--loop | --no-loop] [--lufs -16 | --no-normalize]
                  [--ceiling -1] [--quality 1] [--wav | --wav-only] [--tail 8] [--artist x] [--overwrite]
                                                    one MP3 per tempo, normalized, and <name>.manifest.json (MP3 needs lame); default folder: renders beside the project
       loopstudio assistant-check [--model <id>] [<question>]   key from OPENAI_API_KEY or ANTHROPIC_API_KEY
@@ -172,6 +172,8 @@ case "compose":
     if let v = text("--space"), let n = Double(v) { fields["space"] = n }
     if let v = text("--flute"), let n = Int(v) { fields["flute"] = n }
     if args.contains("--exhale") { fields["exhale"] = true }
+    if let v = text("--form") { fields["form"] = v }
+    if args.contains("--no-loop") { fields["loop"] = false }
     if let v = text("--breaths"), let n = Int(v) { fields["breaths"] = n }
     if let v = text("--chords"), let n = Int(v) { fields["chords"] = n }
     if let v = text("--tempi") { fields["tempi"] = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) } }
@@ -206,6 +208,8 @@ case "render-variants":
     }
     options.tailSeconds = option("--tail") ?? 0
     options.normalize = !args.contains("--no-normalize")
+    if args.contains("--loop") { options.loop = true }
+    if args.contains("--no-loop") { options.loop = false }
     options.mastering = Mastering.Settings(targetLUFS: option("--lufs") ?? -16, ceilingDb: option("--ceiling") ?? -1)
     options.mp3Quality = option("--quality").map { Int($0) } ?? 1
     options.mp3 = !args.contains("--wav-only")

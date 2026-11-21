@@ -26,14 +26,18 @@ piece either helps that job or stays out of the way. Each principle below follow
 3. **The harmony stays.** A drone holds the root for the whole piece. Over it, a loop of two chords (four at
    most) repeats. A chord changes only at the start of a breath and holds for several breaths. Chords share
    tones and move little. There is no dominant chord and no leading tone, so nothing pulls toward an end.
-4. **Only the sound develops.** Over minutes, a filter opens and closes a little, a high layer comes and goes,
-   the drone moves slowly inside itself. The Drone's mod oscillators give each layer its own slow motion of
+   In the development a second calm loop of the same key takes over, a little higher, and then home returns.
+4. **The piece leaves home and comes back.** A form moves it from a home state into a development and back:
+   the pad grows and opens, the high layer (and the flute) join, the drone brightens a little, then all of it
+   settles again. Each piece of a series has its own form, chord length and development, so two pieces do not
+   follow the same pattern. The drone moves slowly inside itself. The Drone's mod oscillators give each layer its own slow motion of
    colour, width and level, never of pitch. Each change takes many breaths. There is no melody that asks to be
    followed and no sudden event.
 5. **Space before detail.** A low drone, a pad in the middle, the sign above, and a long, dark reverb around
    all of them. Little energy in the bright band (2 to 5 kHz) where the ear looks for warnings.
-6. **Steady loudness.** The piece fades in over a few breaths, stays at one level, and fades out at the end.
-   The loudness range stays small (2 to 5 LU). The mix leaves headroom (peaks between -7 and -4 dBFS); the limiter at
+6. **Steady loudness, and a seamless loop.** A piece is about 10 minutes long and the app loops it. So a
+   looping piece has no fades: it ends in the state it starts in, and the render folds the sound after the end
+   into the start. The loudness range stays small (2 to 6 LU). The mix leaves headroom (peaks between -7 and -4 dBFS); the limiter at
    the end of the master and the export step set the final loudness (-16 LUFS, true peak at most -1 dBTP).
 7. **The same piece in every tempo.** The piece is written in beats. Each tempo plays the same notes and the
    same number of breaths; only the length in minutes changes. A sound that depends on seconds (a release, a
@@ -54,18 +58,21 @@ from the seed:
 | seed | today as yyyymmdd | Picks the key, the mode, the chord loop, the ninth and the sign. |
 | tempi | [40, 45, 50, 55] | The delivery tempi. Add slower ones here when the app gets them. |
 | beatsPerBreath | 6 | 3 in, 3 out. |
-| breaths | 188 | 28.2 minutes at 40 BPM, 20.5 minutes at 55 BPM, like the reference tracks. |
+| breaths | 72 | 10.8 minutes at 40 BPM, 7.9 minutes at 55 BPM. The app loops the piece. |
+| loop | true | No fades; the piece ends as it starts, and `render_variants` writes files that loop seamlessly. False: a fade-in and a fade-out, for a piece that plays once. |
+| form | from the seed | The development: `arch` (one rise), `wave` (two swells), `drift` (thins out to drone and sign, then blooms), `rise` (a long climb, a quicker return). For a series, give each piece another form. |
+| development | from the seed | The second chord loop of the development, as scale degrees. It starts on another chord than home. |
 | key, mode | from the seed | A note name; ionian, dorian, lydian, mixolydian or aeolian. |
 | progression, chords | from the seed, 2 chords | Scale degrees 1 to 7, two to four chords. |
-| breathsPerChord | 4 | How long each chord holds. |
+| breathsPerChord | from the seed (3, 4 or 6) | How long each chord holds. |
 | sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
 | motion | 0.6 | How much the mod oscillators move the Drone, Pad and Air: 0 none, 1 the most. The notes stay the same. |
 | exhale | false | A second sign on the exhale, a fourth lower and softer. False: one sign per breath, on the inhale. |
 | space | 0.7 | How big the room is, 0 to 1. 0: only the Space reverb. More: the layers also send to Hall (a long, dark reverb) and to Tape (a tape echo on a dotted half note, with its own reverb). |
 | flute | 0 | Breaths between flute phrases, 4 to 64; 0 leaves the flute out. A phrase is two or three long notes from the chord, high, starting on the exhale. A flute preset of a plugin synth can play the same notes (section 3b). |
-| signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 5 LU under the mix: clear, not loud. The bright signs start lower (chime 6 dB, tine 4 dB under the bowl and the gong), because they sound louder at the same level. |
-| introBreaths, outroBreaths | 4, 6 | The fades. |
-| airBlock | 16 | The high layer comes and goes in blocks of this many breaths; 0 leaves it out. |
+| signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 7 to 8 LU under the mix: clear, not in front. The bright signs start lower (chime 6 dB, tine 4 dB under the bowl and the gong), because they sound louder at the same level. |
+| introBreaths, outroBreaths | 4, 6 | The fades, only when `loop` is false. |
+| airBlock | 16 | 0 leaves the high layer out; any other value lets the form place it. |
 
 Give a field only when the person asks for it ("in D", "with a gong every second breath", "three chords").
 For a series, keep the fields and change only the seed.
@@ -84,10 +91,12 @@ pieces then show there as a group that opens and closes.
 
 The project has these tracks:
 
-- **Drone**: the Drone instrument on the root (octave 2 and 3), the whole piece.
-- **Pad**: the Drone instrument with a wider, brighter setting; the chord loop. Its cutoff has automation
-  that opens and closes slowly.
-- **Air**: a soft, high fifth and ninth in some blocks.
+- **Drone**: the Drone instrument on the root (octave 2 and 3, or 2 and the fifth above 3), the whole piece.
+  Its cutoff follows the form a little.
+- **Pad**: the Drone instrument with a wider, brighter setting; the home loop, the development loop, home
+  again. Its volume and cutoff lanes follow the form.
+- **Air**: two soft, high tones of each chord where the form is strong. The seed picks the two tones.
+- **Flute** (with `flute`): phrases only where the form is strong.
 - **Breath**: the Bell instrument; the sign.
 - **Space**: a return track with a long reverb. Every track sends to it.
 
@@ -160,8 +169,14 @@ Call `render_variants` without `folder`: the files go to `renders` beside the pr
 piece once per tempo, normalizes each file to the target loudness (default -16 LUFS, true peak at most
 -1 dBTP), writes `<name>-<bpm>_bpm.mp3` (the yogasphere app reads the BPM from this suffix), and writes
 `<name>.manifest.json` with the recipe and, per file, the length, the loudness, the true peak and a checksum.
-Give `tailSeconds` (about one and a half breaths at the slowest tempo, for example 12) so the last bell and
-the reverb ring out. From a terminal: `loopstudio render-variants <project>` (`--out <folder>` for another folder).
+For a looping piece (`loop` in `meditation.json`, or `loop: true`) it renders the piece three times in a row,
+keeps the middle cycle and crosses from the sound after its end into its start over `tailSeconds` (default 12).
+The file is then exactly the piece long and loops without a seam: the reverb, the drone and the slow motion run
+on across the loop point. The render takes about two and a half times as long. For a piece that plays once,
+give `tailSeconds` (about one and a half breaths at the slowest tempo, for example 12) so the last bell and the
+reverb ring out. From a terminal: `loopstudio render-variants <project>` (`--out <folder>` for another folder,
+`--loop` or `--no-loop` to choose). An MP3 player adds a few milliseconds at each end unless it reads the LAME
+gapless header; keep a WAV (`--wav`) where the app needs a sample-exact loop.
 
 Read the manifest before you report: every file must exist, be within 0.5 LU of the target, and have its true
 peak at or below the ceiling. The 40 BPM file is 55/40 times as long as the 55 BPM file.

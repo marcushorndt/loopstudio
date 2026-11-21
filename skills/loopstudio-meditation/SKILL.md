@@ -120,6 +120,27 @@ Do not judge only by ear in a hurry. Check the facts first:
 To change the musical choices (key, chords, sign), compose again with `overwrite: true`. A composed project
 is replaced only when it holds `meditation.json`. Hand edits in that project are then lost, so ask first.
 
+### 3b. A layer from a plugin synth (optional)
+
+An Audio Unit instrument can play the Drone, Pad or Air part instead of the built-in Drone, for example a
+synth with rich factory pads. The notes and the fades stay; only the instrument changes.
+
+1. Replace the instrument with `command_apply`: `removeDevice` for the built-in Drone, then `insertDevice`
+   with format `audiounit`, the identifier `type/subtype/manufacturer` and index 0. Remove the automation
+   lanes that pointed at the old device (the Pad cutoff lane).
+2. Pick the preset with MIDI controls in the clip (`setMIDIControls`): bank select (CC 0 or CC 32) at tick 0,
+   the program change at tick 1. The command replaces all controls of the clip, so send them in one list.
+3. Many synths drop notes while a program loads. Start the first note at least one beat after the program
+   change; shorten that first note by the same amount.
+4. Set the level of the layer at the end value of its volume fade lane, not only the track volume: the lane
+   drives the volume. Measure each layer alone with `render_bounce` from tick 0, because a program change and
+   a long note sound only when the render starts at or before them. Keep the mix about 5 LU above the sign
+   track alone, as in a composed piece.
+5. Measure on a copy of the project. A headless session saves its changes (a mute for a solo check, too)
+   into the project and its journal.
+6. Today `param_set` cannot reach a plugin's own parameters. Shape the sound with MIDI controls in the clip
+   (CC ramps for the cutoff or the volume) or with the preset choice.
+
 ### 4. Render every tempo
 
 Call `render_variants` without `folder`: the files go to `renders` beside the project. It takes the tempi from `meditation.json`, renders the

@@ -237,6 +237,12 @@ private struct ClipPanel: View {
                 Toggle("Loop", isOn: Binding(get: { m.loop }, set: { model.apply(.setClipLoop(clip: m.id, loop: $0)) }))
                 Stepper("Length  \(beatsText(m.length))", onIncrement: { resize(m.id, m.start, m.length, by: 4) },
                         onDecrement: { resize(m.id, m.start, m.length, by: -4) })
+                // An arrangement clip loops a cycle of its own: the clip repeats it over its length.
+                if m.loop && !model.isSessionClip(m.id) {
+                    Stepper("Loop Length  \(beatsText(m.cycle))", onIncrement: { setLoopLength(m, by: 1) },
+                            onDecrement: { setLoopLength(m, by: -1) })
+                        .hint("One cycle of the notes. The clip keeps its length and plays the cycle again and again.")
+                }
                 GrooveControls(clip: m)
                 Text("Double-click the grid to add a note. Drag to move, drag an edge to resize. B turns the pen on.")
                     .font(.caption).foregroundStyle(Theme.dim)
@@ -280,7 +286,21 @@ private struct ClipPanel: View {
     private func resize(_ id: ClipID, _ start: Tick, _ length: Tick, by beats: Int64) {
         let new = length.rawValue + beats * Tick.perQuarter
         guard new >= Tick.perQuarter else { return }
+        // An arrangement clip keeps a loop's cycle and wins over the clips its new end covers.
+        if let (track, clip) = model.project.findClip(id), !model.isSessionClip(id), let resized = clip.endingAt(start + Tick(new)) {
+            model.apply(.placeClip(track: track, clip: resized))
+            return
+        }
         model.apply(.setClipRange(clip: id, start: start, length: Tick(new)))
+    }
+
+    /// The loop length of a MIDI clip a beat longer or shorter, never shorter than one grid step.
+    private func setLoopLength(_ m: MIDIClip, by beats: Int64) {
+        let step = max(1, model.arrangementGrid)
+        let wanted = m.cycle.rawValue + beats * Tick.perQuarter
+        let new = beats < 0 && wanted < step ? step : wanted
+        guard new >= step, new != m.cycle.rawValue else { return }
+        model.apply(.setMIDILoop(clip: m.id, length: Tick(new), offset: m.loopOffset), key: "looplen\(m.id)")
     }
 
     private func beatsText(_ t: Tick) -> String {
@@ -637,12 +657,14 @@ struct ClipPlayhead: View {
     @Environment(AppModel.self) private var model
     let clip: ClipID
     let period: Tick
+    /// Where in the period the clip's first tick plays: a looped MIDI clip's `loopPhase`.
+    var phase: Tick = 0
     let x: (Tick) -> CGFloat
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.transportPlaying)) { _ in
             if let offset = model.clipPlayOffset(clip) {
-                let t = Tick(offset.rawValue % max(1, period.rawValue))
+                let t = Tick((offset.rawValue + phase.rawValue) % max(1, period.rawValue))
                 Rectangle().fill(Theme.play).frame(width: 1.5)
                     .offset(x: x(t) - 0.75)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

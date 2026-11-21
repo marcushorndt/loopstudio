@@ -160,6 +160,11 @@ public enum ReadBack {
         case .insertClip(let t, let clip):
             pair("\(a.trackName(t)) › clips", b.clipList(t), a.clipList(t))
             if let c = a.clipInfo(clip.id) { out.append(.init(path: c.path, after: c.detail)) }
+        case .placeClip(let t, let clip):
+            pair("\(a.trackName(t)) › clips", b.clipList(t), a.clipList(t))
+            if let c = a.clipInfo(clip.id) { out.append(.init(path: c.path, before: b.clipInfo(clip.id)?.detail, after: c.detail)) }
+        case .setMIDILoop(let id, _, _):
+            pair("\(a.clipInfo(id)?.path ?? "clip") › loop length", b.clipInfo(id)?.detail, a.clipInfo(id)?.detail)
         case .removeClip(let id):
             if let c = b.clipInfo(id) { pair(c.path, c.detail, nil) }
         case .moveClip(let id, _, _), .setClipRange(let id, _, _):
@@ -299,7 +304,10 @@ public enum ReadBack {
             if let row = track.slots.firstIndex(where: { $0?.clip.id == id }) { place = "\(track.name) › slot \(row + 1) › \(name)" }
             let loop: Bool = switch c { case .audio(let a): a.loop; case .midi(let m): m.loop; case .dummy: false }
             let notes: Int = if case .midi(let m) = c { m.notes.count } else { 0 }
-            let detail = "start \(ReadBack.ticks(c.start)), length \(ReadBack.ticks(c.length))"
+            var detail = "start \(ReadBack.ticks(c.start)), length \(ReadBack.ticks(c.length))"
+            if case .midi(let m) = c, m.loop, m.cycle != m.length || m.loopPhase > 0 {
+                detail += ", loop length \(ReadBack.ticks(m.cycle))" + (m.loopPhase > 0 ? ", loop offset \(ReadBack.ticks(m.loopPhase))" : "")
+            }
             return ClipInfo(path: place, name: name, detail: detail, loop: ReadBack.onOff(loop), notes: "\(notes) notes")
         }
         var tempo: String? { String(format: "%.1f bpm", p.tempoMap.bpm(at: 0)) }

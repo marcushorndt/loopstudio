@@ -496,6 +496,12 @@ public struct MIDIClip: Hashable, Codable, Sendable, Identifiable {
     public var automationLength: Tick?
     /// A timing and accent template the clip plays with. The notes stay; `playedNotes` has them moved.
     public var groove: GrooveSetting?
+    /// One cycle of a looped clip: the notes in [0, loopLength) repeat. `nil`: the clip length, as in a
+    /// session slot and in old projects. A new arrangement clip sets it, so its edges extend the loop.
+    public var loopLength: Tick?
+    /// Where in the cycle the clip's first tick plays, on the timeline. `nil`: 0. A drag of the left edge
+    /// changes it, so the notes keep their place and the loop runs on to the left. See `loopPhase`.
+    public var loopOffset: Tick?
 
     public init(id: ClipID = ClipID(), start: Tick = 0, length: Tick, loop: Bool = false, notes: [MIDINote] = [], controls: [MIDIControlEvent] = []) {
         self.id = id
@@ -506,7 +512,7 @@ public struct MIDIClip: Hashable, Codable, Sendable, Identifiable {
         self.controls = controls
     }
 
-    private enum CodingKeys: String, CodingKey { case id, start, length, loop, notes, controls, colorIndex, name, lanes, automationLength, groove }
+    private enum CodingKeys: String, CodingKey { case id, start, length, loop, notes, controls, colorIndex, name, lanes, automationLength, groove, loopLength, loopOffset }
 
     /// Projects from before clips held controls have no `controls` key.
     public init(from decoder: Decoder) throws {
@@ -522,6 +528,95 @@ public struct MIDIClip: Hashable, Codable, Sendable, Identifiable {
         lanes = try c.decodeIfPresent([AutomationLane].self, forKey: .lanes)
         automationLength = try c.decodeIfPresent(Tick.self, forKey: .automationLength)
         groove = try c.decodeIfPresent(GrooveSetting.self, forKey: .groove)
+        loopLength = try c.decodeIfPresent(Tick.self, forKey: .loopLength)
+        loopOffset = try c.decodeIfPresent(Tick.self, forKey: .loopOffset)
+    }
+
+    /// One cycle of the notes: `loopLength`, or the clip length.
+    public var cycle: Tick { Tick(max(1, (loopLength ?? length).rawValue)) }
+
+    /// The part of the notes an editor shows and edits: one cycle of a looped clip, else the whole clip.
+    public var editSpan: Tick { loop ? cycle : length }
+
+    /// `loopOffset` inside the cycle (0 ..< cycle).
+    public var loopPhase: Tick {
+        let c = cycle.rawValue
+        return Tick((((loopOffset ?? 0).rawValue % c) + c) % c)
+    }
+
+    /// The clip as a new arrangement clip makes it: looping, the cycle as long as the clip.
+    public static func arrangement(id: ClipID = ClipID(), start: Tick, length: Tick, notes: [MIDINote] = [],
+                                   controls: [MIDIControlEvent] = []) -> MIDIClip {
+        var c = MIDIClip(id: id, start: start, length: length, loop: true, notes: notes, controls: controls)
+        c.loopLength = length
+        return c
+    }
+
+    /// Where the notes sound on the timeline. `origin` is the tick where content tick 0 of the first pass
+    /// lands; with a `period` the content [0, contentEnd) repeats every period. Events outside
+    /// [from, to) are cut; a note-off goes no later than the cycle end and `to`.
+    public struct Placement: Sendable, Equatable {
+        public var origin: Int64
+        public var period: Int64?
+        public var contentEnd: Int64
+        public var from: Int64
+        public var to: Int64
+
+        public init(origin: Int64, period: Int64?, contentEnd: Int64, from: Int64, to: Int64) {
+            self.origin = origin; self.period = period; self.contentEnd = contentEnd; self.from = from; self.to = to
+        }
+
+        /// The tick of content tick 0 for every pass that touches [from, to), in time order.
+        public var bases: [Int64] {
+            guard let p = period, p > 0 else { return to > from ? [origin] : [] }
+            var k = from > origin ? (from - origin) / p : 0
+            var out: [Int64] = []
+            while origin + k * p < to { out.append(origin + k * p); k += 1 }
+            return out
+        }
+    }
+
+    /// The placement of an arrangement clip: a looped clip repeats its cycle from `start - loopPhase`;
+    /// a clip that does not loop plays its notes once from there. Both are cut to the clip.
+    public var arrangementPlacement: Placement {
+        let s = start.rawValue, e = start.rawValue + length.rawValue
+        if loop { return Placement(origin: s - loopPhase.rawValue, period: cycle.rawValue, contentEnd: cycle.rawValue, from: s, to: e) }
+        return Placement(origin: s - loopPhase.rawValue, period: nil, contentEnd: Int64.max / 4, from: s, to: e)
+    }
+
+    /// The placement of a session clip launched at `startTick` and stopped at `endTick`: a looped clip
+    /// repeats its cycle (`loopLength`, or the clip length) from `loopOffset` on, a one-shot clip plays its
+    /// length once.
+    public func sessionPlacement(startTick: Tick, endTick: Tick) -> Placement {
+        let s = startTick.rawValue
+        if loop {
+            return Placement(origin: s - loopPhase.rawValue, period: cycle.rawValue, contentEnd: cycle.rawValue, from: s, to: endTick.rawValue)
+        }
+        return Placement(origin: s, period: nil, contentEnd: max(1, length.rawValue), from: s, to: endTick.rawValue)
+    }
+
+    /// The notes as they sound under `placement`, in timeline ticks, the groove applied. A note that would
+    /// start before `from` (a pass that began before the clip) is left out.
+    public func sounding(_ placement: Placement) -> [MIDINote] {
+        var out: [MIDINote] = []
+        let notes = playedNotes
+        for base in placement.bases {
+            for n in notes where n.tick.rawValue < placement.contentEnd {
+                let on = base + n.tick.rawValue
+                guard on >= placement.from, on < placement.to else { continue }
+                let off = min(base + min(n.tick.rawValue + n.length.rawValue, placement.contentEnd), placement.to)
+                guard off > on else { continue }
+                var m = n; m.tick = Tick(on); m.length = Tick(off - on)
+                out.append(m)
+            }
+        }
+        return out
+    }
+
+    /// The notes of an arrangement clip as they sound, ticks from the clip start: the loop unrolled and cut
+    /// to the clip. For drawing and the tests.
+    public var unrolledNotes: [MIDINote] {
+        sounding(arrangementPlacement).map { var n = $0; n.tick = n.tick - start; return n }
     }
 
     /// The controls of one kind, in tick order: a controller number, or pitch bend (`controller` nil).
@@ -697,6 +792,13 @@ public enum Clip: Hashable, Sendable, Identifiable {
                 c.gainEnvelope = moved.isEmpty ? nil : moved
             }
             clip = .audio(c)
+        case .midi(var c) where c.loop:
+            // A looped clip keeps its notes: the loop runs on to the left or starts later in its cycle.
+            let cycle = c.cycle.rawValue
+            c.loopOffset = Tick(((c.loopPhase.rawValue + d) % cycle + cycle) % cycle)
+            c.loopLength = Tick(cycle)
+            c.lanes = c.lanes.map(shift)
+            clip = .midi(c)
         case .midi(var c):
             c.notes = c.notes.compactMap { n in
                 var n = n
@@ -712,6 +814,31 @@ public enum Clip: Hashable, Sendable, Identifiable {
             clip = .dummy(c)
         }
         return clip
+    }
+
+    /// The clip with its end at `newEnd` and its start kept: the right edge trimmed or extended. A looped
+    /// MIDI clip keeps its cycle, so a longer clip repeats it; a MIDI clip that does not loop loses the notes
+    /// past the new end. `nil` when the end is not after the start.
+    public func endingAt(_ newEnd: Tick) -> Clip? {
+        guard newEnd > start else { return nil }
+        let length = newEnd - start
+        switch self {
+        case .midi(var c) where c.loop:
+            c.loopLength = c.cycle; c.length = length
+            return .midi(c)
+        case .midi(var c):
+            if length < c.length {
+                // The notes count from `start - loopPhase`; the ones that start past the new end go.
+                let cut = length.rawValue + c.loopPhase.rawValue
+                c.notes = c.notes.filter { $0.tick.rawValue < cut }.map { n in
+                    var n = n; n.length = Tick(min(n.length.rawValue, cut - n.tick.rawValue)); return n
+                }
+            }
+            c.length = length
+            return .midi(c)
+        default:
+            return with(start: start, length: length)
+        }
     }
 
     /// The same clip under a new ID.
@@ -1156,25 +1283,39 @@ public struct Project: Hashable, Codable, Sendable {
 extension Project {
     /// Commands that make room on a track's arrangement from `start` to `end`, like a recording in Live:
     /// clips inside go, clips that overlap an edge are cut there, a clip around the range is split in two.
+    /// The same rule as a placed clip (`clearing(from:to:on:except:)`): content stays where it sounded.
     public func clearing(track id: TrackID, from start: Tick, to end: Tick, except keep: ClipID? = nil) -> [Command] {
-        guard let track = track(id), end > start else { return [] }
-        var commands: [Command] = []
-        for clip in track.clips where clip.id != keep {
-            let s = clip.start, e = clip.start + clip.length
-            guard s < end && e > start else { continue }
-            if s >= start && e <= end {
-                commands.append(.removeClip(clip: clip.id))
-            } else if s < start && e > end {
-                commands.append(.setClipRange(clip: clip.id, start: s, length: start - s))
-                if let right = clip.trimmingStart(to: end)?.withNewID() { commands.append(.insertClip(track: id, clip: right)) }
-            } else if s < start {
-                commands.append(.setClipRange(clip: clip.id, start: s, length: start - s))
-            } else if let right = clip.trimmingStart(to: end) {
-                commands.append(.setClip(clip: right))
-            } else {
-                commands.append(.removeClip(clip: clip.id))
-            }
+        clearing(from: start, to: end, on: id, except: keep.map { [$0] } ?? [])
+    }
+}
+
+// MARK: Duplicating a marked time range of notes
+
+/// ⌘D in the piano roll after a box drag: the box's time, not only the span of its notes, is copied. One bar
+/// marked around a single note on the downbeat gives one note per bar, press after press.
+public enum NoteRangeDuplicate {
+    /// The time of a box from `from` to `to` (ticks, either order), widened to the grid lines around it:
+    /// the start rounded down, the end rounded up. A box inside one grid step takes that step.
+    public static func range(from: Int64, to: Int64, grid: Int64) -> Range<Int64> {
+        let g = max(1, grid)
+        let lo = max(0, min(from, to)), hi = max(0, max(from, to))
+        let start = lo / g * g
+        let end = max(start + g, (hi + g - 1) / g * g)
+        return start..<end
+    }
+
+    /// The copies of `notes` moved by the length of `range`, and the range moved with them. A copy that
+    /// would start at or after `limit` (the clip length, or the loop length of a looped clip) is left out, and
+    /// one that would run past it ends there.
+    public static func duplicate(_ notes: [MIDINote], range: Range<Int64>, limit: Int64) -> (copies: [MIDINote], range: Range<Int64>) {
+        let shift = range.upperBound - range.lowerBound
+        let copies = notes.compactMap { n -> MIDINote? in
+            var c = n
+            c.tick = Tick(n.tick.rawValue + shift)
+            guard c.tick.rawValue < limit else { return nil }
+            c.length = Tick(min(n.length.rawValue, limit - c.tick.rawValue))
+            return c
         }
-        return commands
+        return (copies, (range.lowerBound + shift)..<(range.upperBound + shift))
     }
 }

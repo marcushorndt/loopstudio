@@ -885,55 +885,61 @@ public struct RenderPlan {
                                    endFrame: inout Int64, arrangement: Bool = true) -> [MIDIEvent] {
         var events: [MIDIEvent] = []
 
-        func add(_ c: MIDIClip, origin: Tick, limit: Tick, repeating: Bool) {
-            let length = max(1, c.length.rawValue)
-            var pass: Int64 = 0
-            repeat {
-                let base = origin.rawValue + length * pass
-                // The groove of the clip moves the notes here; the clip keeps them straight.
-                for n in c.playedNotes where n.tick.rawValue < length {
-                    let on = base + n.tick.rawValue
-                    if on >= limit.rawValue { continue }
-                    let off = min(base + min(n.tick.rawValue + n.length.rawValue, length), limit.rawValue)
-                    guard off > on else { continue }
-                    let a = map.frame(at: Tick(on), sampleRate: rate).rawValue
-                    let b = map.frame(at: Tick(off), sampleRate: rate).rawValue
-                    guard b > a else { continue }
-                    events.append(MIDIEvent(frame: a, status: 0x90 | (n.channel & 15), data1: n.pitch, data2: max(1, n.velocity)))
-                    events.append(MIDIEvent(frame: b, status: 0x80 | (n.channel & 15), data1: n.pitch, data2: 0))
-                    endFrame = max(endFrame, b)
+        // A looped clip repeats its cycle from its placement's origin; every event is cut to [from, to).
+        func add(_ c: MIDIClip, _ place: MIDIClip.Placement) {
+            let limit = place.to, contentEnd = place.contentEnd
+            // The groove of the clip moves the notes here; the clip keeps them straight.
+            for n in c.sounding(place) {
+                let a = map.frame(at: n.tick, sampleRate: rate).rawValue
+                let b = map.frame(at: n.tick + n.length, sampleRate: rate).rawValue
+                guard b > a else { continue }
+                events.append(MIDIEvent(frame: a, status: 0x90 | (n.channel & 15), data1: n.pitch, data2: max(1, n.velocity)))
+                events.append(MIDIEvent(frame: b, status: 0x80 | (n.channel & 15), data1: n.pitch, data2: 0))
+                endFrame = max(endFrame, b)
+            }
+            // Sustain, mod wheel, pitch bend: at their ticks, looping with the clip like the notes. A ramp
+            // sends the steps between it and the next event of its kind, one per 1/128 note where the value changes.
+            let controls = c.controls.filter { $0.tick.rawValue < contentEnd && MIDIControlEvent.isControl(status: $0.status) }.sorted { $0.tick < $1.tick }
+            guard !controls.isEmpty else { return }
+            func send(_ k: MIDIControlEvent, at tick: Int64) {
+                events.append(MIDIEvent(frame: map.frame(at: Tick(tick), sampleRate: rate).rawValue, status: k.status, data1: k.data1, data2: k.data2))
+            }
+            for (pass, base) in place.bases.enumerated() {
+                // A pass that began before the clip: the last value of each kind before the clip start sounds at it.
+                if pass == 0 && base < place.from {
+                    var chased: [MIDIControlEvent] = []
+                    for k in controls where base + k.tick.rawValue < place.from {
+                        chased.removeAll { $0.sameKind(as: k) }
+                        chased.append(k)
+                    }
+                    for k in chased { send(k, at: place.from) }
                 }
-                // Sustain, mod wheel, pitch bend: at their ticks, looping with the clip like the notes. A ramp
-                // sends the steps between it and the next event of its kind, one per 1/128 note where the value changes.
-                let controls = c.controls.filter { $0.tick.rawValue < length && MIDIControlEvent.isControl(status: $0.status) }.sorted { $0.tick < $1.tick }
                 for (i, k) in controls.enumerated() {
                     let at = base + k.tick.rawValue
-                    if at >= limit.rawValue { continue }
-                    events.append(MIDIEvent(frame: map.frame(at: Tick(at), sampleRate: rate).rawValue, status: k.status, data1: k.data1, data2: k.data2))
+                    if at >= limit { continue }
+                    if at >= place.from { send(k, at: at) }
                     guard k.ramp, let next = controls[(i + 1)...].first(where: { k.sameKind(as: $0) }), next.tick > k.tick else { continue }
                     let step = Tick.perQuarter / 32
                     let from = k.wideValue, to = next.wideValue
                     var last = from
                     var t = k.tick.rawValue + step
-                    while t < next.tick.rawValue && base + t < limit.rawValue {
+                    while t < next.tick.rawValue && base + t < limit {
                         let value = from + Int((Double(to - from) * Double(t - k.tick.rawValue) / Double(next.tick.rawValue - k.tick.rawValue)).rounded())
                         if value != last {
-                            let e = k.with(wideValue: value)
-                            events.append(MIDIEvent(frame: map.frame(at: Tick(base + t), sampleRate: rate).rawValue, status: e.status, data1: e.data1, data2: e.data2))
+                            if base + t >= place.from { send(k.with(wideValue: value), at: base + t) }
                             last = value
                         }
                         t += step
                     }
                 }
-                pass += 1
-            } while repeating && origin.rawValue + length * pass < limit.rawValue
+            }
         }
 
-        if arrangement { for case .midi(let c) in t.clips { add(c, origin: c.start, limit: c.start + c.length, repeating: false) } }
+        if arrangement { for case .midi(let c) in t.clips { add(c, c.arrangementPlacement) } }
         if let session {
             for e in session.events where e.track == t.id {
                 for case let slot? in t.slots where slot.clip.id == e.clip {
-                    if case .midi(let c) = slot.clip { add(c, origin: e.startTick, limit: e.endTick, repeating: c.loop) }
+                    if case .midi(let c) = slot.clip { add(c, c.sessionPlacement(startTick: e.startTick, endTick: e.endTick)) }
                 }
             }
         }

@@ -71,6 +71,13 @@ public enum Command: Codable, Sendable {
     /// fields at once, like trimming the start.
     case setClip(clip: Clip)
     case setClipLoop(clip: ClipID, loop: Bool)
+    /// The loop of a MIDI clip: `length` is one cycle (`nil`: the clip length), `offset` is where in the
+    /// cycle the clip's first tick plays on the timeline (`nil`: 0). The notes in [0, length) repeat.
+    case setMIDILoop(clip: ClipID, length: Tick?, offset: Tick?)
+    /// Puts a clip on an arrangement track, as Live does: a new ID is inserted, a known ID moves there with
+    /// its new range and content. The placed clip wins: the parts of the track's other clips it covers are
+    /// cut away (shortened, started later with their content in place, split in two, or removed).
+    case placeClip(track: TrackID, clip: Clip)
     /// Own colour of a clip. `nil` goes back to the track colour.
     case setClipColor(clip: ClipID, colorIndex: Int?)
     case setClipName(clip: ClipID, name: String)
@@ -417,6 +424,32 @@ extension Project {
             }
             try withTrack(trackID) { t in try t.replaceClip(changed) }
             return .setClipLoop(clip: id, loop: old)
+
+        case .setMIDILoop(let id, let length, let offset):
+            guard let (trackID, clip) = findClip(id) else { throw CommandError.clipNotFound(id) }
+            guard case .midi(var c) = clip else { throw CommandError.invalidValue("only a MIDI clip has a loop length") }
+            if let length, length.rawValue <= 0 { throw CommandError.invalidValue("loop length must be positive") }
+            if let offset, offset.rawValue < 0 { throw CommandError.invalidValue("loop offset must be 0 or more") }
+            let old = (c.loopLength, c.loopOffset)
+            c.loopLength = length
+            c.loopOffset = offset.map { Tick($0.rawValue % c.cycle.rawValue) }
+            try withTrack(trackID) { t in try t.replaceClip(.midi(c)) }
+            return .setMIDILoop(clip: id, length: old.0, offset: old.1)
+
+        case .placeClip(let trackID, let clip):
+            try validate(clip)
+            guard let target = track(trackID) else { throw CommandError.trackNotFound(trackID) }
+            guard Self.clip(clip, fits: target.kind) else { throw CommandError.invalidValue("clip does not fit track kind") }
+            var steps = clearing(from: clip.start, to: clip.start + clip.length, on: trackID, except: [clip.id])
+            if let (from, _) = findClip(clip.id) {
+                guard let owner = track(from), owner.clips.contains(where: { $0.id == clip.id }) else {
+                    throw CommandError.invalidValue("clip \(clip.id) is in a session slot")
+                }
+                steps += from == trackID ? [.setClip(clip: clip)] : [.removeClip(clip: clip.id), .insertClip(track: trackID, clip: clip)]
+            } else {
+                steps.append(.insertClip(track: trackID, clip: clip))
+            }
+            return try perform(.batch(commands: steps))
 
         case .setAutomation(let trackID, let target, let points):
             let clean = try Self.cleanPoints(points)

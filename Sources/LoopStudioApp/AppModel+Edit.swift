@@ -66,7 +66,7 @@ extension AppModel {
             // device card gets its copy right next to it. A focused track with nothing else marked
             // duplicates the track, as ⌘D does in Live.
             if let marking = automationMarking { marking.duplicate() }
-            else if !selectedNotes.isEmpty { copySelection(); pasteClipboard() }
+            else if !selectedNotes.isEmpty { if !duplicateNoteBox() { copySelection(); pasteClipboard() } }
             // On the Notes page ⌘D copies the marked notes, never the clip behind it.
             else if markedAudioClip != nil { duplicateAudioNotes() }
             else if noteEditorFocus && detailTab == .clip && clipPage == .notes { status = "Mark notes to copy them." }
@@ -379,7 +379,7 @@ extension AppModel {
         let dp = min(max(pitch, -lowest), 127 - highest)
         let first = marked.map(\.tick.rawValue).min()!, last = marked.map(\.tick.rawValue).max()!
         let step = toGrid ? snappedTimeStep(time, from: first) : time
-        let dt = min(max(step, -first), max(0, m.length.rawValue - abs(time)) - last)
+        let dt = min(max(step, -first), max(0, m.editSpan.rawValue - abs(time)) - last)
         guard dp != 0 || dt != 0 || length != 0 else { return }
         var moved: Set<MIDINote> = []
         let notes = m.notes.map { n -> MIDINote in
@@ -387,7 +387,7 @@ extension AppModel {
             var x = n
             x.pitch = UInt8(Int(n.pitch) + dp)
             x.tick = Tick(n.tick.rawValue + dt)
-            let room = max(Tick.perQuarter / 16, m.length.rawValue - x.tick.rawValue)
+            let room = max(Tick.perQuarter / 16, m.editSpan.rawValue - x.tick.rawValue)
             x.length = Tick(min(max(Tick.perQuarter / 16, n.length.rawValue + length), room))
             moved.insert(x)
             return x
@@ -514,20 +514,36 @@ extension AppModel {
         if viewMode == .session { pasteIntoSlots(); return }
         let ordered = orderedTracks
         let base = selectedTrack.flatMap { id in ordered.firstIndex { $0.id == id } } ?? 0
-        var commands: [Command] = [], pasted: [ClipID] = []
+        var placed: [(track: TrackID, clip: Clip)] = []
         for item in clipboard {
             let index = base + item.trackOffset
             guard ordered.indices.contains(index) else { continue }
             let track = ordered[index]
-            let clip = fresh(item.clip, start: Tick(snap(currentTick).rawValue + item.startOffset))
+            var clip = fresh(item.clip, start: Tick(snap(currentTick).rawValue + item.startOffset))
             guard fits(clip, track.kind) else { continue }
-            commands.append(.insertClip(track: track.id, clip: clip))
-            pasted.append(clip.id)
+            // A session MIDI clip that lands in the arrangement keeps its cycle, so its edges extend the loop.
+            if item.slot != nil, case .midi(var m) = clip, m.loop { m.loopLength = m.cycle; clip = .midi(m) }
+            placed.append((track.id, clip))
         }
-        guard !commands.isEmpty else { return }
-        apply(.batch(commands: commands))
-        selectedClips = Set(pasted)
+        guard !placed.isEmpty else { return }
+        // A pasted clip wins: what it covers of other clips on its track is cut away.
+        apply(.batch(commands: project.placing(placed)))
+        selectedClips = Set(placed.map(\.clip.id))
         viewMode = .arrangement
+    }
+
+    /// ⌘D after a box drag in the piano roll: the marked notes go again one box length later, so a bar marked
+    /// around one note makes one note per bar. The copies and the moved box stay marked for the next press.
+    /// False when the marking did not come from a box (then ⌘D copies the notes right after themselves).
+    func duplicateNoteBox() -> Bool {
+        guard let box = noteBox, box.notes == selectedNotes, let m = markedMIDIClip, m.id == box.clip else { return false }
+        let marked = m.notes.filter { selectedNotes.contains($0) }
+        let (copies, range) = NoteRangeDuplicate.duplicate(marked, range: box.range, limit: m.editSpan.rawValue)
+        guard !copies.isEmpty else { status = "The copy would start past the end of the clip"; return true }
+        setNotes(m.id, m.notes + copies.filter { !m.notes.contains($0) })
+        selectedNotes = Set(copies)
+        noteBox = (m.id, range, Set(copies))
+        return true
     }
 
     /// Puts the copied notes into the open MIDI clip, after the copied ones. Each paste goes on from there.
@@ -538,12 +554,12 @@ extension AppModel {
             return
         }
         let span = noteClipboard.map { $0.tick.rawValue + $0.length.rawValue }.max() ?? 0
-        let start = notePasteTick.rawValue < m.length.rawValue ? notePasteTick.rawValue : 0
+        let start = notePasteTick.rawValue < m.editSpan.rawValue ? notePasteTick.rawValue : 0
         let pasted = noteClipboard.compactMap { n -> MIDINote? in
             var n = n
             n.tick = Tick(n.tick.rawValue + start)
-            guard n.tick.rawValue < m.length.rawValue else { return nil }
-            n.length = Tick(min(n.length.rawValue, m.length.rawValue - n.tick.rawValue))
+            guard n.tick.rawValue < m.editSpan.rawValue else { return nil }
+            n.length = Tick(min(n.length.rawValue, m.editSpan.rawValue - n.tick.rawValue))
             return n
         }
         guard !pasted.isEmpty else { return }
@@ -573,17 +589,16 @@ extension AppModel {
         apply(.batch(commands: commands))
     }
 
-    /// Copies each marked arrangement clip to just after itself, or the selected session clip into the next free slot.
+    /// Copies the marked arrangement clips to just after them, or the selected session clip into the next free slot.
     func duplicateSelection() {
-        var commands: [Command] = [], made: [ClipID] = []
-        for t in project.tracks {
-            for c in t.clips where selectedClips.contains(c.id) {
-                let copy = fresh(c, start: c.start + c.length)
-                commands.append(.insertClip(track: t.id, clip: copy))
-                made.append(copy.id)
-            }
-        }
-        if commands.isEmpty {
+        // As in Live: the marked clips go again right after the span they cover together, so two marked
+        // neighbours do not land on each other. A copy wins over what it covers.
+        let marked = project.tracks.flatMap { t in t.clips.filter { selectedClips.contains($0.id) }.map { (t.id, $0) } }
+        let span = (marked.map { $0.1.start + $0.1.length }.max() ?? 0) - (marked.map { $0.1.start }.min() ?? 0)
+        let placed: [(track: TrackID, clip: Clip)] = marked.map { ($0.0, fresh($0.1, start: $0.1.start + span)) }
+        let made = placed.map(\.clip.id)
+        let commands = project.placing(placed)
+        if placed.isEmpty {
             if let scene = selectedScene { duplicateScene(scene); return }
             if let id = selectedClip, let (tid, _) = project.findClip(id), let t = project.track(tid),
                let row = t.slots.firstIndex(where: { $0?.clip.id == id }) { duplicateSlot(track: tid, row: row) }
@@ -593,7 +608,7 @@ extension AppModel {
         selectedClips = Set(made)
     }
 
-    private func fits(_ clip: Clip, _ kind: TrackKind) -> Bool {
+    func fits(_ clip: Clip, _ kind: TrackKind) -> Bool {
         switch clip {
         case .audio: kind == .audio
         case .midi: kind == .midi
@@ -622,10 +637,9 @@ extension AppModel {
             for c in targets {
                 let inside = cuts.filter { c.start < $0 && $0 < c.start + c.length }.sorted()
                 guard let first = inside.first else { continue }
-                // The first piece keeps its notes, envelopes and automation; it only gets shorter.
-                let head = first - c.start
-                commands.append(.setClipRange(clip: c.id, start: c.start, length: head))
-                if case .midi(let m) = c { commands.append(.setMIDINotes(clip: m.id, notes: notes(m, before: head))) }
+                // The first piece keeps its notes, envelopes and automation; it only gets shorter. A looped
+                // MIDI clip keeps every note of its cycle.
+                if let head = c.endingAt(first) { commands.append(.setClip(clip: head)) }
                 for (i, cut) in inside.enumerated() {
                     guard var piece = c.tail(from: cut - c.start) else { continue }
                     if i + 1 < inside.count { piece = shortened(piece, to: inside[i + 1] - cut) }
@@ -636,20 +650,9 @@ extension AppModel {
         if !commands.isEmpty { apply(.batch(commands: commands)) }
     }
 
-    /// The notes of a MIDI clip that start before `head`, cut off there.
-    private func notes(_ m: MIDIClip, before head: Tick) -> [MIDINote] {
-        m.notes.filter { $0.tick < head }.map { n -> MIDINote in
-            var n = n; n.length = Tick(min(n.length.rawValue, head.rawValue - n.tick.rawValue)); return n
-        }
-    }
-
-    /// A clip cut off at `length`: the notes past it go.
+    /// A clip cut off at `length`: the notes past it go, unless the clip loops.
     private func shortened(_ clip: Clip, to length: Tick) -> Clip {
-        switch clip {
-        case .audio(var a): a.length = length; return .audio(a)
-        case .midi(var m): m.length = length; m.notes = notes(m, before: length); return .midi(m)
-        case .dummy(var d): d.length = length; return .dummy(d)
-        }
+        clip.endingAt(clip.start + length) ?? clip
     }
 
     /// The commands that take the time `start..<end` out of one clip on `track`: the part before stays as
@@ -660,9 +663,7 @@ extension AppModel {
         if start <= c.start, end >= clipEnd { return [.removeClip(clip: c.id)] }
         var commands: [Command] = []
         if start > c.start {
-            let head = start - c.start
-            commands.append(.setClipRange(clip: c.id, start: c.start, length: head))
-            if case .midi(let m) = c { commands.append(.setMIDINotes(clip: m.id, notes: notes(m, before: head))) }
+            if let head = c.endingAt(start) { commands.append(.setClip(clip: head)) }
         } else {
             commands.append(.removeClip(clip: c.id))
         }
@@ -810,7 +811,10 @@ extension AppModel {
     func insertSlotIntoArrangement(track: TrackID, row: Int) {
         guard let t = project.track(track), row < t.slots.count, let slot = t.slots[row] else { return }
         if case .dummy = slot.clip { return }
-        apply(.insertClip(track: track, clip: fresh(slot.clip, start: snap(currentTick))))
+        var clip = fresh(slot.clip, start: snap(currentTick))
+        // A looped MIDI clip keeps the cycle it had in the slot, so its edges extend the loop.
+        if case .midi(var m) = clip, m.loop { m.loopLength = m.cycle; clip = .midi(m) }
+        apply(.placeClip(track: track, clip: clip))
     }
 
     enum FollowPreset: String, CaseIterable {

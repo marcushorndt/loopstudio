@@ -118,6 +118,7 @@ extension MIDIClip {
     public var playedNotes: [MIDINote] {
         let audible = notes.filter { !$0.muted }
         guard let g = groove, let template = Groove.named(g.groove) else { return audible }
-        return template.apply(audible, timing: g.timing, velocity: g.velocity, length: length.rawValue)
+        // A looped clip plays one cycle; a note moved past its end would leave the loop.
+        return template.apply(audible, timing: g.timing, velocity: g.velocity, length: loop ? cycle.rawValue : length.rawValue)
     }
 }

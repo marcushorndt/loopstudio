@@ -5,8 +5,8 @@ import SwiftUI
 
 /// The Notes page of an audio clip, after Melodyne: every note the analysis found in the file is a blob at its
 /// pitch, as long as it sounds and as thick as it is loud, also the notes of a chord. Drag a blob up or down to
-/// change its pitch (in semitones; with Option free), sideways to move it in time, and its right end to make it
-/// longer or shorter. A double click puts a note on the nearest semitone. A drag over empty space marks the notes
+/// change its pitch (in semitones; with Command free, in cents), sideways to move it in time, and its right end to
+/// make it longer or shorter. With Option held at the drop the notes stay and copies land there. A double click puts a note on the nearest semitone. A drag over empty space marks the notes
 /// in its box (with Shift it adds them), Shift-click marks one more; a drag of a marked note moves them all.
 /// Delete silences the marked notes, or brings them back, and takes marked copies out. ⌘D copies the marked
 /// notes right after them; a copy is a note of its own, and its Reset puts it back where it was made. The arrow keys move the marked notes: up and down a
@@ -388,7 +388,8 @@ struct NoteEditor: View {
                     if d.vertical == nil, hypot(dx, dy) > 4 { d.vertical = abs(dy) > abs(dx) }
                     if d.vertical == true {
                         let raw = Double(-dy / l.row)
-                        d.pitch = NSEvent.modifierFlags.contains(.option) ? (raw * 100).rounded() / 100 : raw.rounded()
+                        // Command is the grid key: free pitch in cents instead of whole semitones.
+                        d.pitch = NSEvent.modifierFlags.contains(.command) ? (raw * 100).rounded() / 100 : raw.rounded()
                     } else if d.vertical == false {
                         d.shift = Double(dx / l.pps)
                     }
@@ -399,7 +400,10 @@ struct NoteEditor: View {
                 if marquee != nil { marquee = nil; return }
                 defer { drag = nil; NSCursor.openHand.set() }
                 guard let d = drag else { return }
-                if d.moved {
+                if d.moved, !d.stretching, NSEvent.modifierFlags.contains(.option) {
+                    // Option at the drop: the notes stay, copies land there (as in every program).
+                    model.copyAudioNotes(clip, keys: d.keys, shift: d.shift, pitch: d.pitch)
+                } else if d.moved {
                     // Every marked note takes the same change: up or down, sideways, longer or shorter.
                     let changes: [NoteChange] = d.keys.sorted().compactMap { key in
                         var c = edit.change(key) ?? NoteChange(key: key)

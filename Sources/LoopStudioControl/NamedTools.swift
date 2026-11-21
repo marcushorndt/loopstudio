@@ -235,7 +235,7 @@ public extension StandardTools {
 
         tools.append(Tool(
             name: "clip_create", title: "Create a clip",
-            description: "Create an empty MIDI clip (kind midi, on a MIDI track) or a dummy clip (kind dummy). Without slot: in the arrangement at start. With slot (from 1): in that session slot. Ticks: 960 per quarter, 3840 per 4/4 bar. For audio use sample_drop. Returns the clip id.",
+            description: "Create an empty MIDI clip (kind midi, on a MIDI track) or a dummy clip (kind dummy). Without slot: in the arrangement at start; a MIDI clip there loops by default with a cycle as long as the clip, and the parts of other clips it covers on the track are cut away. With slot (from 1): in that session slot. Ticks: 960 per quarter, 3840 per 4/4 bar. For audio use sample_drop. Returns the clip id.",
             inputSchema: Schema.object(["track": trackArg, "kind": Schema.string("midi | dummy"), "length": Schema.integer("Length in ticks", minimum: 1),
                                         "start": Schema.integer("Arrangement start in ticks", minimum: 0), "slot": Schema.integer("Session slot from 1", minimum: 1),
                                         "name": Schema.string("Clip name"), "loop": bool("Loop the clip")], required: ["track", "kind", "length"]),
@@ -245,14 +245,15 @@ public extension StandardTools {
             let t = try Resolve.track(try args.string("track"), in: project)
             let length = Tick(Int64(try args.int("length")))
             let kind = try args.string("kind")
-            let loop = args.raw["loop"]?.boolValue ?? (args.optionalInt("slot") != nil)
+            // A MIDI clip loops by default, in a slot and in the arrangement (as in Live).
+            let loop = args.raw["loop"]?.boolValue ?? (args.optionalInt("slot") != nil || kind == "midi")
             let name = args.optionalString("name")
             let start = Tick(Int64(args.optionalInt("start") ?? 0))
             let clip: Clip
             switch kind {
             case "midi":
                 guard t.kind == .midi else { throw ToolFailure("a MIDI clip needs a MIDI track (\(t.name) is \(t.kind.rawValue))") }
-                var c = MIDIClip(start: start, length: length, loop: loop); c.name = name
+                var c = MIDIClip.arrangement(start: start, length: length); c.loop = loop; c.name = name
                 clip = .midi(c)
             case "dummy":
                 clip = .dummy(DummyClip(name: name ?? "", start: start, length: length))
@@ -260,33 +261,62 @@ public extension StandardTools {
             }
             if let row = args.optionalInt("slot") {
                 var sessionClip = clip
-                if case .midi(var c) = clip { c.start = 0; sessionClip = .midi(c) }
+                if case .midi(var c) = clip { c.start = 0; c.loopLength = nil; sessionClip = .midi(c) }
                 if case .dummy(var c) = clip { c.start = 0; sessionClip = .dummy(c) }
                 return try await session.receipt(.setSlot(track: t.id, index: row - 1, slot: SessionSlot(clip: sessionClip)),
                                                  extra: ["clip": .string(clip.id.description)])
             }
-            return try await session.receipt(.insertClip(track: t.id, clip: clip), extra: ["clip": .string(clip.id.description)])
+            return try await session.receipt(.placeClip(track: t.id, clip: clip), extra: ["clip": .string(clip.id.description)])
         })
 
         tools.append(Tool(
             name: "clip_set", title: "Change a clip",
-            description: "Rename, loop, move or resize a clip. Give only the fields to change. start and length in ticks (arrangement clips).",
+            description: "Rename, loop, move or resize a clip. Give only the fields to change. start and length in ticks (arrangement clips): a looped MIDI clip keeps its cycle, so a longer clip repeats it, and the parts of other clips the new range covers on the track are cut away. loopLength (MIDI): one cycle of the notes; loopOffset: where in the cycle the clip starts.",
             inputSchema: Schema.object(["clip": clipArg, "name": Schema.string("New name"), "loop": bool("Loop on or off"),
                                         "start": Schema.integer("Start in ticks", minimum: 0), "length": Schema.integer("Length in ticks", minimum: 1),
+                                        "loopLength": Schema.integer("MIDI: loop cycle in ticks", minimum: 1),
+                                        "loopOffset": Schema.integer("MIDI: where in the cycle the clip starts, in ticks", minimum: 0),
                                         "colorIndex": Schema.integer("Colour index", minimum: 0)], required: ["clip"]),
             annotations: ToolAnnotations(idempotent: true)
         ) { args in
-            let (_, c) = try Resolve.clip(try args.string("clip"), in: try await session.project())
+            let (t, c) = try Resolve.clip(try args.string("clip"), in: try await session.project())
             var commands: [Command] = []
             if let v = args.optionalString("name") { commands.append(.setClipName(clip: c.id, name: v)) }
             if let v = args.raw["loop"]?.boolValue { commands.append(.setClipLoop(clip: c.id, loop: v)) }
+            let loopLength = args.optionalInt("loopLength").map { Tick(Int64($0)) }
+            let loopOffset = args.optionalInt("loopOffset").map { Tick(Int64($0)) }
+            if loopLength != nil || loopOffset != nil {
+                guard case .midi(let m) = c else { throw ToolFailure("loopLength and loopOffset belong to a MIDI clip") }
+                commands.append(.setMIDILoop(clip: c.id, length: loopLength ?? m.loopLength, offset: loopOffset ?? m.loopOffset))
+            }
             if args.optionalInt("start") != nil || args.optionalInt("length") != nil {
                 let start = Tick(Int64(args.optionalInt("start") ?? Int(c.start.rawValue)))
                 let length = Tick(Int64(args.optionalInt("length") ?? Int(c.length.rawValue)))
-                commands.append(.setClipRange(clip: c.id, start: start, length: length))
+                guard length.rawValue > 0 else { throw ToolFailure("length must be positive") }
+                if t.clips.contains(where: { $0.id == c.id }) {
+                    // An arrangement clip: the new end keeps a loop's cycle, and the placed clip wins.
+                    // The placed clip carries the other changes of this call, since it replaces the clip whole.
+                    var base = args.optionalString("name").map { c.with(name: $0) } ?? c
+                    if let v = args.raw["loop"]?.boolValue {
+                        switch base {
+                        case .audio(var a): a.loop = v; base = .audio(a)
+                        case .midi(var m): m.loop = v; base = .midi(m)
+                        case .dummy: break
+                        }
+                    }
+                    if case .midi(var m) = base, loopLength != nil || loopOffset != nil {
+                        m.loopLength = loopLength ?? m.loopLength
+                        m.loopOffset = loopOffset.map { Tick($0.rawValue % max(1, (m.loopLength ?? m.length).rawValue)) } ?? m.loopOffset
+                        base = .midi(m)
+                    }
+                    let moved = base.with(start: start, length: c.length)
+                    commands.append(.placeClip(track: t.id, clip: moved.endingAt(start + length) ?? moved))
+                } else {
+                    commands.append(.setClipRange(clip: c.id, start: start, length: length))
+                }
             }
             if let v = args.optionalInt("colorIndex") { commands.append(.setClipColor(clip: c.id, colorIndex: v)) }
-            guard !commands.isEmpty else { throw ToolFailure("give at least one of name, loop, start, length, colorIndex") }
+            guard !commands.isEmpty else { throw ToolFailure("give at least one of name, loop, start, length, loopLength, loopOffset, colorIndex") }
             return try await session.receipt(commands.count == 1 ? commands[0] : .batch(commands: commands))
         })
 

@@ -25,7 +25,8 @@ This skill gives the order of the steps. Read the result of each step before the
    `acid` (a 303-style mono bass) or `drum808`. The instrument goes to the front of the chain.
 3. Make a clip: `clip_create` with `kind` `midi`, `length` in ticks (4 bars = 15360) and `loop`.
    Without `slot` the clip goes into the arrangement at `start`. With `slot` (from 1) it goes into
-   that session slot.
+   that session slot. A MIDI clip loops by default. In the arrangement its loop length starts as the
+   clip length.
 4. Write the notes: `notes_set` with the clip (its id, its name or `"Bass/slot 1"`). `tick` and
    `length` count from the clip start. Pitch 60 is C3.
 5. Check the notes. The receipt gives only the number of notes in the clip. The project changes notes
@@ -44,6 +45,23 @@ Instrument facts that change the notes you write:
 
 `notes_set` adds notes by default. Give `replace: true` to write the whole clip again. A replace with an
 empty list on a clip with notes is refused; remove the clip with `clip_remove` instead.
+
+Loops in the arrangement, as in Live:
+
+- A looped MIDI clip plays the notes in `[0, loopLength)` again and again over its whole length. To
+  repeat one bar for 8 bars, write one bar of notes, then call `clip_set` with `length` 30720. The loop
+  length stays one bar.
+- `clip_set` takes `loopLength` (one cycle, in ticks) and `loopOffset` (where in the cycle the clip
+  starts). With `command_apply` the same is `setMIDILoop`. A note at or after the loop length is kept
+  but does not play.
+- `loop` false plays the notes once from the clip start; start and length stay.
+
+Clips on one arrangement track never overlap. `clip_create`, `clip_set` with `start` or `length`, and
+`sample_drop` without `slot` place the clip, and the placed clip wins: the part of another clip that it
+covers is cut away. A clip covered at its end gets shorter, one covered at its start starts later and
+its notes keep their time, one covered in the middle splits in two, and one covered fully goes. With
+`command_apply`, `placeClip` does the same; `insertClip`, `moveClip` and `setClipRange` do not cut, so
+use them only on free space.
 
 ## 3. An audio part (a sample or a loop)
 

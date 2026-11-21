@@ -138,6 +138,26 @@ extension AppModel {
         status = "\(made.count) note\(made.count == 1 ? "" : "s") copied"
     }
 
+    /// Option and a drag on the Notes page: the marked notes stay, copies land `shift` seconds and `pitch`
+    /// semitones away. The copies are marked; Reset puts a copy back where it was dropped. One undo step.
+    func copyAudioNotes(_ a: AudioClip, keys: Set<String>, shift: Double, pitch: Double) {
+        var edit = noteEdit(a)
+        var made: Set<String> = []
+        for key in keys.sorted() {
+            let new = NoteCopy.newKey()
+            edit = edit.adding(copyOf: key, shift: shift, newKey: new)
+            if pitch != 0, let i = edit.copies.firstIndex(where: { $0.key == new }) {
+                edit.copies[i].origin.pitch += pitch
+                edit = edit.with(edit.copies[i].origin)
+            }
+            made.insert(new)
+        }
+        guard !made.isEmpty else { return }
+        markAudioNotes(made, primary: nil)
+        applyNoteEdit(a.id, edit)
+        status = "\(made.count) note\(made.count == 1 ? "" : "s") copied"
+    }
+
     /// Marks notes on the Notes page; `primary` is the one the strip edits.
     func markAudioNotes(_ keys: Set<String>, primary: String?) {
         selectedAudioNotes = keys

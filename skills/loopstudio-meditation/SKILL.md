@@ -1,0 +1,112 @@
+---
+name: loopstudio-meditation
+description: Make meditation music for breath practice in loopstudio, one piece or a series, each delivered as one MP3 per tempo. The principles of breath-paced music (the breath is the clock, one sign per breath, two to four chords, development only in the sound), the recipe, compose_meditation, the check in the app, and render_variants with loudness normalization, MP3 files and a manifest. Use it when the person asks for meditation, yoga, breathing, relaxation or ambient music, or for a new piece in an existing series.
+metadata:
+  updated: 2026-11-21
+---
+
+# Meditation music for breath practice
+
+Read the skill `loopstudio-mcp` first. It explains the modes and the names. This skill has two parts: the
+principles, which hold for every piece, and the blueprint, which makes one piece from a recipe.
+
+## Part 1: the principles
+
+A breath practice piece has one job: it keeps the listener's attention on the breath. Everything in the
+piece either helps that job or stays out of the way. Each principle below follows from that job.
+
+1. **The breath is the clock.** One bar is one breath cycle: half the beats in, half out. The yogasphere app
+   uses 6 beats (3 in, 3 out) at 40, 45, 50 or 55 BPM, so one breath is 9 s at 40 BPM and 6.5 s at 55 BPM.
+   Nothing in the piece changes faster than a half breath. There are no rhythms, no drums, no arpeggios.
+2. **One sign marks the breath.** A soft bell (a bowl, a gong, a chime or a soft tine) sounds on the first
+   beat of the inhale, every breath or every second breath. It has the same pitch and nearly the same
+   strength each time. The listener can predict it, so it guides and does not surprise.
+3. **The harmony stays.** A drone holds the root for the whole piece. Over it, a loop of two chords (four at
+   most) repeats. A chord changes only at the start of a breath and holds for several breaths. Chords share
+   tones and move little. There is no dominant chord and no leading tone, so nothing pulls toward an end.
+4. **Only the sound develops.** Over minutes, a filter opens and closes a little, a high layer comes and goes,
+   the drone moves slowly inside itself. Each change takes many breaths. There is no melody that asks to be
+   followed and no sudden event.
+5. **Space before detail.** A low drone, a pad in the middle, the sign above, and a long, dark reverb around
+   all of them. Little energy in the bright band (2 to 5 kHz) where the ear looks for warnings.
+6. **Steady loudness.** The piece fades in over a few breaths, stays at one level, and fades out at the end.
+   The loudness range stays small (2 to 5 LU). The mix leaves headroom (peaks near -7 dBFS); the limiter at
+   the end of the master and the export step set the final loudness (-16 LUFS, true peak at most -1 dBTP).
+7. **The same piece in every tempo.** The piece is written in beats. Each tempo plays the same notes and the
+   same number of breaths; only the length in minutes changes. A sound that depends on seconds (a release, a
+   reverb tail, the bell's ring) is set for the slowest tempo.
+8. **A series has a family sound.** Pieces of one series share the instruments and the mix. They differ in
+   key, mode, chord loop and sign. The seed decides these, so a new piece needs only a new seed.
+
+## Part 2: the blueprint
+
+### 1. Write the recipe
+
+A recipe is a small JSON object. Only `name` and `seed` matter; every other field has a default or comes
+from the seed:
+
+| Field | Default | Meaning |
+|---|---|---|
+| name | meditation-<seed> | The piece and its file names. |
+| seed | today as yyyymmdd | Picks the key, the mode, the chord loop, the ninth and the sign. |
+| tempi | [40, 45, 50, 55] | The delivery tempi. Add slower ones here when the app gets them. |
+| beatsPerBreath | 6 | 3 in, 3 out. |
+| breaths | 188 | 28.2 minutes at 40 BPM, 20.5 minutes at 55 BPM, like the reference tracks. |
+| key, mode | from the seed | A note name; ionian, dorian, lydian, mixolydian or aeolian. |
+| progression, chords | from the seed, 2 chords | Scale degrees 1 to 7, two to four chords. |
+| breathsPerChord | 4 | How long each chord holds. |
+| sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
+| introBreaths, outroBreaths | 4, 6 | The fades. |
+| airBlock | 16 | The high layer comes and goes in blocks of this many breaths; 0 leaves it out. |
+
+Give a field only when the person asks for it ("in D", "with a gong every second breath", "three chords").
+For a series, keep the fields and change only the seed.
+
+### 2. Compose
+
+Call `compose_meditation` with an absolute `path` ending in `.loopstudio` and the recipe fields. The tool
+writes the project and `meditation.json` (the full recipe with every choice) and opens the project. In live
+mode the app shows it. The answer names the key, the mode, the chords, the sign and the minutes per tempo.
+Tell the person these facts. From a terminal, `loopstudio compose <path> --seed N` does the same.
+
+The project has these tracks:
+
+- **Drone**: the Drone instrument on the root (octave 2 and 3), the whole piece.
+- **Pad**: the Drone instrument with a wider, brighter setting; the chord loop. Its cutoff has automation
+  that opens and closes slowly.
+- **Air**: a soft, high fifth and ninth in some blocks.
+- **Breath**: the Bell instrument; the sign.
+- **Space**: a return track with a long reverb. Every track sends to it.
+- **Master**: a low cut at 32 Hz, a small cut at 3.2 kHz, and a limiter (ceiling -1 dB) last.
+
+### 3. Check
+
+Do not judge only by ear in a hurry. Check the facts first:
+
+1. `track_list` and `track_get`: five tracks, each instrument first on its MIDI track.
+2. `render_bounce` over a part (for example `startTick` 0 to `endTick` of 20 breaths, a breath is
+   beatsPerBreath × 960 ticks) with `tailSeconds` 10: no clipping, no warnings, a loudness range under 5 LU,
+   a steady loudness curve after the intro.
+3. Then the person listens in the app. Ask for one change at a time: the sign louder or softer
+   (`param_set` on the Breath track's bell `volume`, or the track volume), a darker pad (`cutoff`), less high
+   layer (the Air track volume).
+
+To change the musical choices (key, chords, sign), compose again with `overwrite: true`. A composed project
+is replaced only when it holds `meditation.json`. Hand edits in that project are then lost, so ask first.
+
+### 4. Render every tempo
+
+Call `render_variants` with an absolute `folder`. It takes the tempi from `meditation.json`, renders the
+piece once per tempo, normalizes each file to the target loudness (default -16 LUFS, true peak at most
+-1 dBTP), writes `<name>-<bpm>_bpm.mp3` (the yogasphere app reads the BPM from this suffix), and writes
+`<name>.manifest.json` with the recipe and, per file, the length, the loudness, the true peak and a checksum.
+Give `tailSeconds` (about one and a half breaths at the slowest tempo, for example 12) so the last bell and
+the reverb ring out. From a terminal: `loopstudio render-variants <project> --out <folder>`.
+
+Read the manifest before you report: every file must exist, be within 0.5 LU of the target, and have its true
+peak at or below the ceiling. The 40 BPM file is 55/40 times as long as the 55 BPM file.
+
+### 5. Report
+
+Tell the person: the name, the key and mode, the chords, the sign, the folder, the files with their minutes,
+and the measured loudness. Say what you did not check by ear.

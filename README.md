@@ -75,6 +75,12 @@ Reset puts it back where it was made. The notes found in a file, and the warp of
 are kept beside the file in the project, as Live keeps its `.asd` files. A rendered file that no clip
 plays any more leaves the project when it is saved.
 
+**Meditation music.** `loopstudio compose` (and the MCP tool `compose_meditation`) writes a complete piece
+for breath practice from a short recipe: one bar is one breath, a bell marks the inhale, a drone holds the
+root, a pad loops two to four chords, a high layer comes and goes, and a master chain ends in a limiter. The
+seed picks the key, the mode, the chords and the bell, so a new piece needs only a new seed. The skill
+`loopstudio-meditation` holds the principles and the steps up to one MP3 per tempo.
+
 **MIDI clips.** A piano roll with an adaptive grid and snap, a velocity lane, control lanes
 (sustain, mod wheel, pitch bend, pressure, program) with ramps or steps, a draw mode (B) that draws
 notes and automation steps, band marking, arrow keys that move notes on the grid, grooves that
@@ -86,7 +92,9 @@ Reverb, Compressor, Limiter, Multiband Compressor, Live Cut (a port of Livecut w
 procedures), Granulator and Resonator (five tuned resonators on a root note and four intervals, which
 the notes of its own track or, through MIDI From, of any MIDI track can play). Instruments: Acid Bass (a 303-style mono synth with accent and slide),
 808 Drums (twelve synthesized pads) and a DX7 (six-operator FM with the 32 algorithms, which reads the
-original 32-voice SysEx banks). An Audio Effect Rack and a MIDI Rack hold chains behind
+original 32-voice SysEx banks), Drone (a pad and drone synth: up to seven detuned oscillators from sine to
+saw, a sub, a fifth, an octave and breath noise, long envelopes, and slow motion in the filter, the level and
+the pitch) and Bell (a singing bowl, a gong, a chime or a soft tine, built from decaying partials). An Audio Effect Rack and a MIDI Rack hold chains behind
 eight macro knobs and a chain selector, with key and velocity zones. Compressors take a sidechain
 source. Every knob automates, learns MIDI, maps to a macro and shows in the agent tools. Each track header in the arrangement shows the track's level, as in the mixer.
 

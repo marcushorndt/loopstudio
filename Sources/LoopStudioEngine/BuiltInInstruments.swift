@@ -128,6 +128,8 @@ public class DSPInstrument: DSPEffect, MIDIReceiver, @unchecked Sendable {
         case "acid": instrument = AcidBassDSP(spec: spec, sampleRate: sampleRate)
         case "drum808": instrument = Drum808DSP(spec: spec, sampleRate: sampleRate)
         case "dx7": instrument = FMDSP(spec: spec, sampleRate: sampleRate)
+        case "drone": instrument = DroneDSP(spec: spec, sampleRate: sampleRate)
+        case "bell": instrument = BellDSP(spec: spec, sampleRate: sampleRate)
         default: return nil
         }
         instrument.configure([:])

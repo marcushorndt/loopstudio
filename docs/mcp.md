@@ -71,6 +71,7 @@ To open a project at start, add `"--project", "/path/to/MyProject.loopstudio"` t
 | `clip_create`, `clip_set`, `clip_remove`, `notes_set` | changes | Named clip edits. A clip is an id, a name or `<track>/slot N`. |
 | `audio_notes` | reads | The notes in an audio clip's file (also the notes of a chord): key, name, pitch with cents, start and end in seconds, peak level, and the note's change. |
 | `audio_notes_edit` | changes | Changes notes by key (pitch, shift, stretch, gainDb, muted), `tune` to the nearest semitone, `reset`. Renders a new file from the original and switches the clip in one undo step. |
+| `compose_meditation` | changes | Writes a new project with a breath-paced meditation piece from a recipe (seed, tempi, beats per breath, key, mode, chord loop, bell sign), saves the full recipe as `meditation.json` in the project, and opens it. |
 | `send_set`, `tempo_set`, `loop_set` | changes | Sends, the tempo at the start, the loop region. |
 
 Every named tool and patch tool returns a **receipt**: the command, the revision before and after, and the touched values read back from the project after the change ("Drums › Delay › Feedback: 0.40 to 0.55"). The receipt is the proof; the arguments are not. `command_apply` returns only `applied` and the new `revision`, so read the result back with `track_get` or `project_info`. A name that matches several things is an error that lists them, so ask instead of guessing.
@@ -81,7 +82,7 @@ Resources: `loopstudio://help/ui` (the words of the screen) and `loopstudio://he
 
 ## Skills
 
-The server serves skills for agents from `skills/<name>/SKILL.md`: `loopstudio-mcp` (the base: modes, order, names, traps), `loopstudio-make-music` (from an empty project to a checked bounce) and `loopstudio-patch-device` (the programmable device). The build compiles them into the binary, so the installed app and the `loopstudio` tool serve them with nothing beside them. In live mode the app answers, so the skills match the app's build. The server instructions tell an agent to call `list_skills` first and to load the matching skill with `get_skill` before a task.
+The server serves skills for agents from `skills/<name>/SKILL.md`: `loopstudio-mcp` (the base: modes, order, names, traps), `loopstudio-make-music` (from an empty project to a checked bounce), `loopstudio-meditation` (breath-paced meditation music: the principles, the recipe, the render of every tempo) and `loopstudio-patch-device` (the programmable device). The build compiles them into the binary, so the installed app and the `loopstudio` tool serve them with nothing beside them. In live mode the app answers, so the skills match the app's build. The server instructions tell an agent to call `list_skills` first and to load the matching skill with `get_skill` before a task.
 
 ## Example
 

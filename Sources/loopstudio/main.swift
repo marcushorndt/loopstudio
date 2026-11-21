@@ -12,6 +12,9 @@ func usage() -> Never {
       loopstudio play <file> --source-bpm N [--bpm N] [--seconds N]
       loopstudio tempo <file>... [--loop] [--render BPM]   the tempo, the transients, and (with --render) the time per warp mode
       loopstudio info <project.loopstudio>
+      loopstudio compose <new.loopstudio> [--recipe recipe.json] [--seed N] [--name x] [--key D] [--mode dorian]
+                 [--sign bowl|gong|chime|tine] [--every 1|2] [--breaths 188] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
+                 a meditation piece for breath practice; the recipe goes to <project>/meditation.json
       loopstudio units
       loopstudio devices
       loopstudio midi
@@ -139,6 +142,37 @@ case "tempo":
         } catch {
             print("\(path): \(error.localizedDescription)")
         }
+    }
+case "compose":
+    guard args.count >= 2, !args[1].hasPrefix("--") else { usage() }
+    func text(_ name: String) -> String? {
+        guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+    var fields: [String: Any] = [:]
+    if let path = text("--recipe") {
+        guard let data = FileManager.default.contents(atPath: path),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            FileHandle.standardError.write(Data("cannot read the recipe \(path)\n".utf8)); exit(1)
+        }
+        fields = object
+    }
+    if let v = text("--seed"), let n = UInt64(v) { fields["seed"] = n }
+    if let v = text("--name") { fields["name"] = v }
+    if let v = text("--key") { fields["key"] = v }
+    if let v = text("--mode") { fields["mode"] = v }
+    if let v = text("--sign") { fields["sign"] = v }
+    if let v = text("--every"), let n = Int(v) { fields["signEvery"] = n }
+    if let v = text("--breaths"), let n = Int(v) { fields["breaths"] = n }
+    if let v = text("--chords"), let n = Int(v) { fields["chords"] = n }
+    if let v = text("--tempi") { fields["tempi"] = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) } }
+    do {
+        let url = URL(fileURLWithPath: args[1]).standardizedFileURL
+        let recipe = try MeditationWriter.recipe(from: fields)
+        let written = try MeditationWriter.write(recipe, to: url, overwrite: args.contains("--overwrite"))
+        print(MeditationWriter.summary(written.recipe, path: url).prettyString)
+    } catch {
+        FileHandle.standardError.write(Data("compose failed: \(error)\n".utf8)); exit(1)
     }
 case "info":
     guard args.count > 1 else { usage() }

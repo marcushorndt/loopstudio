@@ -1,0 +1,76 @@
+import Foundation
+import Testing
+@testable import LoopStudioCore
+
+private func midi(_ p: Project, _ track: String) -> MIDIClip? {
+    guard let t = p.tracks.first(where: { $0.name == track }), case .midi(let c)? = t.clips.first else { return nil }
+    return c
+}
+
+@Test func theSameRecipeMakesTheSamePiece() throws {
+    let r = MeditationRecipe(name: "a", seed: 42)
+    #expect(try Meditation.compose(r) == Meditation.compose(r))
+    #expect(try Meditation.compose(r) != Meditation.compose(MeditationRecipe(name: "a", seed: 43)))
+}
+
+@Test func aResolvedRecipeNamesEveryChoiceAndKeepsWhatWasGiven() throws {
+    let r = try Meditation.resolve(MeditationRecipe(name: "a", seed: 7, key: "F#", sign: "tine"))
+    #expect(r.key == "F#" && r.sign == "tine")
+    #expect(r.mode != nil && r.progression != nil && r.addNinth != nil)
+    #expect((2...4).contains(r.progression!.count))
+    // A saved recipe reads back to the same piece.
+    let data = try JSONEncoder().encode(r)
+    let back = try JSONDecoder().decode(MeditationRecipe.self, from: data)
+    #expect(try Meditation.compose(back) == Meditation.compose(r))
+    // A JSON recipe with only a name and a seed reads with the defaults.
+    let minimal = try JSONDecoder().decode(MeditationRecipe.self, from: Data(#"{"name":"m","seed":3}"#.utf8))
+    #expect(minimal.tempi == [40, 45, 50, 55] && minimal.beatsPerBreath == 6 && minimal.breaths == 188)
+}
+
+@Test func theBreathIsTheBar() throws {
+    for seed in UInt64(1)...12 {
+        let r = try Meditation.resolve(MeditationRecipe(name: "b", seed: seed, signEvery: seed % 2 == 0 ? 2 : 1))
+        let p = try Meditation.compose(r)
+        #expect(p.timeSignatures.first?.signature == TimeSignature(6, 4))
+        #expect(p.tempoMap.points.first?.bpm == 40)
+        let breath = Int64(6) * Tick.perQuarter
+        let signs = midi(p, "Breath")!.notes
+        // Every sign on the first beat of a breath, every one or two breaths, one pitch.
+        #expect(signs.allSatisfy { $0.tick.rawValue % (breath * Int64(r.signEvery)) == 0 })
+        #expect(Set(signs.map(\.pitch)).count == 1)
+        #expect(signs.count == (r.breaths - 1 + r.signEvery - 1) / r.signEvery)
+        // The chords change only on a breath, and the loop has at most four chords.
+        let pad = midi(p, "Pad")!.notes
+        #expect(pad.allSatisfy { $0.tick.rawValue % breath == 0 })
+        let chords = Set(Dictionary(grouping: pad, by: \.tick).values.map { Set($0.map { $0.pitch % 12 }) })
+        #expect(chords.count >= 2 && chords.count <= 4, "seed \(seed): \(chords.count) chords")
+        // Every clip is the whole piece long, so each tempo renders the same beats.
+        let total = Tick(Int64(r.breaths) * breath)
+        for t in p.tracks where t.kind == .midi { #expect(t.clips.allSatisfy { $0.length == total }, "\(t.name)") }
+        #expect(p.validate().isEmpty, "\(p.validate())")
+    }
+}
+
+@Test func chordsMoveLittle() throws {
+    let p = try Meditation.compose(MeditationRecipe(name: "c", seed: 5, chords: 4))
+    let pad = midi(p, "Pad")!.notes
+    let byTick = Dictionary(grouping: pad, by: \.tick).sorted { $0.key < $1.key }.map { $0.value.map { Int($0.pitch) }.sorted() }
+    for (a, b) in zip(byTick, byTick.dropFirst()) {
+        let move = zip(a, b).map { abs($0 - $1) }.max() ?? 0
+        #expect(move <= 7, "no voice jumps more than a fifth: \(a) → \(b)")
+    }
+    #expect(pad.allSatisfy { (50...77).contains($0.pitch) })
+}
+
+@Test func aBadRecipeSaysWhy() {
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, key: "H")) }
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, tempi: [10])) }
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, progression: [1, 2, 3, 4, 5])) }
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, signEvery: 3)) }
+}
+
+@Test func chordNamesFollowTheMode() throws {
+    let r = try Meditation.resolve(MeditationRecipe(name: "n", seed: 1, key: "D", mode: "aeolian", progression: [1, 6], addNinth: false))
+    #expect(Meditation.chordName(r, degree: 1) == "Dm")
+    #expect(Meditation.chordName(r, degree: 6) == "Bb")
+}

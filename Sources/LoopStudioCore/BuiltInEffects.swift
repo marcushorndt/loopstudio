@@ -593,7 +593,73 @@ public enum BuiltInInstruments {
         EffectParam("volume", "Volume", -24, 12, 0, unit: "dB"),
     ], isInstrument: true)
 
-    public static let all: [EffectSpec] = [acid, drums, DX7.spec, BuiltInEffects.midiRack]
+    /// A pad and drone synth for slow music: up to seven detuned oscillators that morph from sine to saw,
+    /// a sub octave, a fifth, an octave up and breath noise, a soft low-pass, long envelopes, and slow motion
+    /// (an LFO per voice on the filter and the level, a random drift of the pitch), so a held chord breathes.
+    public static let drone: EffectSpec = {
+        var s = EffectSpec(id: "drone", name: "Drone", params: [
+            // 0 sine, 0.5 triangle, 1 saw, with the steps between.
+            EffectParam("shape", "Shape", 0, 1, 0.35),
+            EffectParam("unison", "Voices", 1, 7, 3),
+            EffectParam("detune", "Detune", 0, 50, 8, unit: "ct"),
+            EffectParam("spread", "Spread", 0, 1, 0.6),
+            EffectParam("sub", "Sub", 0, 1, 0.3),
+            EffectParam("fifth", "Fifth", 0, 1, 0),
+            EffectParam("shimmer", "Octave", 0, 1, 0.1),
+            EffectParam("noise", "Breath", 0, 1, 0.05),
+            EffectParam("cutoff", "Cutoff", 40, 16_000, 1_800, unit: "Hz", log: true),
+            EffectParam("resonance", "Resonance", 0, 0.9, 0.15),
+            // How far the cutoff follows the note: 1 is an octave per octave, from C3.
+            EffectParam("keyTrack", "Key", 0, 1, 0.5),
+            EffectParam("attack", "Attack", 5, 20_000, 3_000, unit: "ms", log: true),
+            EffectParam("decay", "Decay", 5, 20_000, 2_000, unit: "ms", log: true),
+            EffectParam("sustain", "Sustain", 0, 1, 0.85),
+            EffectParam("release", "Release", 20, 30_000, 6_000, unit: "ms", log: true),
+            EffectParam("motionRate", "Rate", 0.005, 2, 0.08, unit: "Hz", log: true),
+            EffectParam("motionFilter", "Filter", 0, 1, 0.3),
+            EffectParam("motionLevel", "Level", 0, 1, 0.15),
+            EffectParam("drift", "Drift", 0, 1, 0.3),
+            EffectParam("tune", "Tune", -24, 24, 0, unit: "st"),
+            EffectParam("velocity", "Velocity", 0, 1, 0.3),
+            EffectParam("volume", "Volume", -24, 12, -8, unit: "dB"),
+        ], isInstrument: true)
+        s.params[1].step = 1
+        s.groups = [
+            EffectGroup("Oscillators", ["shape", "unison", "detune", "spread"]),
+            EffectGroup("Layers", ["sub", "fifth", "shimmer", "noise"]),
+            EffectGroup("Filter", ["cutoff", "resonance", "keyTrack"]),
+            EffectGroup("Envelope", ["attack", "decay", "sustain", "release"], row: 1),
+            EffectGroup("Motion", ["motionRate", "motionFilter", "motionLevel", "drift"], row: 1),
+            EffectGroup("Output", ["tune", "velocity", "volume"], row: 1),
+        ]
+        return s
+    }()
+
+    /// A struck instrument from decaying partials: a singing bowl, a gong, a chime or a soft tine. A note rings
+    /// out by itself; its length does not matter. For the sign on the breath.
+    public static let bell: EffectSpec = {
+        var s = EffectSpec(id: "bell", name: "Bell", params: [
+            EffectParam("type", "Type", 0, 3, 0, choices: ["Bowl", "Gong", "Chime", "Tine"]),
+            EffectParam("tone", "Tone", 0, 1, 0.5),
+            EffectParam("decay", "Decay", 0.3, 40, 8, unit: "s", log: true),
+            EffectParam("damping", "Damping", 0, 1, 0.5),
+            EffectParam("strike", "Strike", 0, 1, 0.3),
+            EffectParam("beat", "Beat", 0, 1, 0.4),
+            EffectParam("velocity", "Velocity", 0, 1, 0.6),
+            EffectParam("tune", "Tune", -24, 24, 0, unit: "st"),
+            EffectParam("spread", "Spread", 0, 1, 0.4),
+            EffectParam("volume", "Volume", -24, 12, -6, unit: "dB"),
+        ], isInstrument: true)
+        s.params[0].rotary = true
+        s.groups = [
+            EffectGroup("Body", ["type", "tone", "decay", "damping"]),
+            EffectGroup("Strike", ["strike", "beat", "velocity"]),
+            EffectGroup("Output", ["tune", "spread", "volume"], row: 1),
+        ]
+        return s
+    }()
+
+    public static let all: [EffectSpec] = [acid, drums, DX7.spec, drone, bell, BuiltInEffects.midiRack]
 
     public static func spec(_ id: String) -> EffectSpec? { all.first { $0.id == id } }
 

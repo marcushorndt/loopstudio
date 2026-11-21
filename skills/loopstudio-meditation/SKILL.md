@@ -135,7 +135,8 @@ synth with rich factory pads. The notes and the fades stay; only the instrument 
 4. Set the level of the layer at the end value of its volume fade lane, not only the track volume: the lane
    drives the volume. Measure each layer alone with `render_bounce`. Playback and a render that start inside
    the piece chase the MIDI before the start (the last bank select, program change and controller values,
-   and the notes that still hold), so the plugin plays the right preset from any position. Keep the mix about
+   and the notes that still hold, half a second after a program change), so the plugin plays the right preset
+   from any position. Keep the mix about
    5 LU above the sign track alone, as in a composed piece. The layers fade in over the intro breaths, so the
    sign alone sounds in the first seconds.
 5. Measure on a copy of the project. A headless session saves its changes (a mute for a solo check, too)

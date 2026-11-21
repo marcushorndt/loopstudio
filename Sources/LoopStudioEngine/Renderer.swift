@@ -29,6 +29,11 @@ public final class Renderer {
     /// and the indices of the events to send, in time order. Made in `init`, so the audio thread never allocates.
     private let chaseSeen: UnsafeMutablePointer<UInt8>
     private let chaseList: UnsafeMutablePointer<Int>
+    /// Per node: the song frame at which the chase strikes its held notes, after it sent a program change or a bank
+    /// select (`Int64.max`: nothing waits). A synth loads a sound after a program change, and notes that come in
+    /// the same moment sound wrong or not at all.
+    private let chaseNotesAt: UnsafeMutablePointer<Int64>
+    static let chaseNoteDelaySeconds = 0.5
     static let chaseSlots = 2048 + 2048 + 3 * 16
     /// The arrangement loop of the block, in frames, and the same in beats for the plugins' transport state.
     /// The beats are worked out again only when the loop changes.
@@ -340,6 +345,8 @@ public final class Renderer {
         chaseSeen.initialize(repeating: 0, count: Self.chaseSlots)
         chaseList = .allocate(capacity: Self.chaseSlots)
         chaseList.initialize(repeating: 0, count: Self.chaseSlots)
+        chaseNotesAt = .allocate(capacity: max(1, nodeCount))
+        chaseNotesAt.initialize(repeating: .max, count: max(1, nodeCount))
         masks = .allocate(capacity: 2 * max(1, nodeCount))
         masks.initialize(repeating: 0, count: 2 * max(1, nodeCount))
         portCount = plan.outputPorts.count
@@ -358,6 +365,7 @@ public final class Renderer {
         liveHeld.deallocate()
         chaseSeen.deallocate()
         chaseList.deallocate()
+        chaseNotesAt.deallocate()
         masks.deallocate()
         portBuffers.deallocate()
         scratchIn.deallocate(); scratchOut.deallocate(); inPointers.deallocate(); outPointers.deallocate()
@@ -436,6 +444,7 @@ public final class Renderer {
         sessionHeld.update(repeating: 0, count: max(1, nodeCount) * 2048)
         liveHeld.update(repeating: 0, count: max(1, nodeCount) * 2048)
         masks.update(repeating: 0, count: 2 * max(1, nodeCount))
+        chaseNotesAt.update(repeating: .max, count: max(1, nodeCount))
     }
 
     /// Note-offs on hardware for every count in `base`, then zero.
@@ -660,14 +669,25 @@ public final class Renderer {
     /// and a note-on for each key whose last message before `before` is a note-on. Realtime safe: one walk back over
     /// the events before the start, with the scratch from `init`.
     private func chase(_ unit: (any MIDIReceiver)?, _ fx: MIDIFanout?, _ out: MIDIOutQueue?, _ target: MIDIOutTarget?, _ events: [MIDIEvent],
-                       before: Int64, sessionShift: Int64, held: UnsafeMutablePointer<UInt8>) {
+                       before: Int64, sessionShift: Int64, held: UnsafeMutablePointer<UInt8>, node: Int, notesOnly: Bool = false) {
         let count = Self.chaseEvents(events, before: before, seen: chaseSeen, list: chaseList)
+        // A program change or a bank select in the chase: the notes wait until the synth has loaded the sound.
+        var notesNow = true
+        if !notesOnly {
+            for n in 0..<count {
+                let e = events[chaseList[n]]
+                if e.status & 0xF0 == 0xC0 || (e.status & 0xF0 == 0xB0 && (e.data1 == 0 || e.data1 == 32)) { notesNow = false; break }
+            }
+            chaseNotesAt[node] = notesNow ? .max : before + Int64((Self.chaseNoteDelaySeconds * plan.sampleRate).rounded())
+        }
         // Back to time order. A held key that this renderer already counts (a take-over) is not struck again.
         var n = count - 1
         while n >= 0 {
             let e = events[chaseList[n]]
             n -= 1
-            if e.status & 0xF0 == 0x90 {
+            let isNote = e.status & 0xF0 == 0x90
+            if notesOnly ? !isNote : (isNote && !notesNow) { continue }
+            if isNote {
                 let key = Int(e.status & 0x0F) << 7 | Int(e.data1 & 127)
                 if held[key] > 0 { continue }
                 held[key] &+= 1
@@ -821,7 +841,11 @@ public final class Renderer {
             let sink = noteSink(i), fx = midiEffects[i]
             if transport, sink != nil || out != nil || fx != nil {
                 if arrangement > 0 {
-                    if chasing { chase(sink, fx, out, target, node.midi, before: song, sessionShift: sessionOffset, held: held + i * 2048) }
+                    if chasing { chase(sink, fx, out, target, node.midi, before: song, sessionShift: sessionOffset, held: held + i * 2048, node: i) }
+                    else if song >= chaseNotesAt[i] {
+                        chaseNotesAt[i] = .max
+                        chase(sink, fx, out, target, node.midi, before: song, sessionShift: sessionOffset, held: held + i * 2048, node: i, notesOnly: true)
+                    }
                     send(sink, fx, out, target, node.midi, startFrame: song, sessionShift: sessionOffset, frames: arrangement, held: held + i * 2048)
                 }
                 if arrangement < frames { releaseNotes(of: i, frame: song + sessionOffset + Int64(arrangement)) }

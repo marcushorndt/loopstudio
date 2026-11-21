@@ -58,3 +58,17 @@ private func peak(_ x: ArraySlice<Float>) -> Float { x.reduce(0) { max($0, abs($
     #expect(inOrder == [4, 5, 6, 7], "bank F, then program 28, the held note, the cutoff: \(inOrder)")
     #expect(Renderer.chaseEvents(events, before: 0, seen: seen, list: list) == 0, "nothing before the first event")
 }
+
+@Test func afterAChasedProgramChangeTheHeldNotesWaitHalfASecond() {
+    // A synth loads its sound after a program change; notes in the same moment sound wrong. The chase waits.
+    var project = synthProject(notes: [MIDINote(tick: 0, length: Tick(5760), pitch: 40, velocity: 100)])
+    let track = project.tracks[0]
+    guard case .midi(var clip) = track.clips[0] else { Issue.record("no MIDI clip"); return }
+    clip.controls = [MIDIControlEvent(tick: 0, status: 0xB0, data1: 32, data2: 5), MIDIControlEvent(tick: 1, status: 0xC0, data1: 28, data2: 0)]
+    try! Command.removeClip(clip: clip.id).apply(to: &project)
+    try! Command.insertClip(track: track.id, clip: .midi(clip)).apply(to: &project)
+    let plan = RenderPlan.compile(project, bank: AudioBank())
+    let out = Bounce.render(plan, startFrame: Int64(rate), endFrame: Int64(2 * rate), block: 512)
+    #expect(peak(out.left[..<Int(0.45 * rate)]) < 0.002, "silent while the sound loads")
+    #expect(peak(out.left[Int(0.6 * rate)...]) > 0.02, "the held note sounds after the wait")
+}

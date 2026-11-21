@@ -45,7 +45,7 @@ public final class PluginHost {
             guard self.wanted[device.id] == device.identifier, units[device.id] == nil else { continue }
             switch result {
             case .success(let unit):
-                if let state = device.state { unit.restore(state: state) }
+                Self.apply(device, to: unit)
                 units[device.id] = unit
             case .failure(let error):
                 failures[device.id] = "\(error)"
@@ -53,6 +53,16 @@ public final class PluginHost {
             changed = true
         }
         return changed
+    }
+
+    /// Sets a fresh instance as the device has it: the saved state first, then the device's "au." values on
+    /// top (a value an agent set in file mode, or a knob moved while the plugin was not loaded). The app folds
+    /// those values into the state when it captures the states (`AppModel.captureStates`).
+    public static func apply(_ device: DeviceSlot, to unit: AudioUnitEffect) {
+        if let state = device.state { unit.restore(state: state) }
+        for (key, value) in device.params.sorted(by: { $0.key < $1.key }) where key.hasPrefix("au.") {
+            unit.setParameter(key: key, value)
+        }
     }
 
     /// Current plugin states, to write into the project before saving.

@@ -130,9 +130,12 @@ their own offline instances.
 **Agents.** `loopstudio mcp` is a Model Context Protocol server. While the app runs it forwards to
 the app's socket, so an agent edits the open project, drives the transport and launches scenes, with
 undo and autosave like a click. Without the app it works on project files. An assistant pane in the
-sidebar talks to Claude or an OpenAI model with the same tools. See `docs/mcp.md` and
-`docs/assistant.md`. The server also serves skills for agents (`list_skills`, `get_skill`) from
-`skills/`, compiled into the binary.
+sidebar talks to Claude or an OpenAI model with the same tools. An agent also works with Audio Units:
+it lists the installed ones (`plugin_catalog`), adds one (`device_add` with `plugin`), reads its
+parameters (`plugin_params`), sets them (`param_set`) and loads a factory preset (`plugin_preset`).
+In the app the playing plugin takes each value; without the app the server loads its own instance, as
+a bounce does. See `docs/mcp.md` and `docs/assistant.md`. The server also serves skills for agents
+(`list_skills`, `get_skill`) from `skills/`, compiled into the binary.
 
 ## Keys
 

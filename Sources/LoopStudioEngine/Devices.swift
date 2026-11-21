@@ -9,6 +9,17 @@ public struct AudioUnitInfo: Sendable {
     public let identifier: String
     public var isInstrument: Bool { identifier.hasPrefix("aumu") }
     public var isEffect: Bool { identifier.hasPrefix("aufx") || identifier.hasPrefix("aumf") }
+    /// What a track can host it as: "instrument" (aumu), "effect" (aufx), or "music effect" (aumf, an effect
+    /// that also takes the track's notes). `nil` for the other kinds (MIDI processors, generators, mixers,
+    /// format converters, outputs): the mix graph does not host them.
+    public var hostKind: String? {
+        switch identifier.prefix(4) {
+        case "aumu": "instrument"
+        case "aufx": "effect"
+        case "aumf": "music effect"
+        default: nil
+        }
+    }
 }
 
 func fourCCString(_ code: FourCharCode) -> String {

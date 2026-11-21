@@ -1,6 +1,6 @@
 ---
 name: loopstudio-make-music
-description: Build a piece of music in loopstudio through the MCP, from an empty project to a checked bounce. Tracks, built-in instruments, MIDI notes, samples, session clips with follow actions, effects and sends, the mix, and a render_bounce check of peak, clipping and silence. Use it when the person asks you to make, sketch or arrange a track, beat or loop.
+description: Build a piece of music in loopstudio through the MCP, from an empty project to a checked bounce. Tracks, built-in instruments, plugin instruments and effects (Audio Units) with their parameters and presets, MIDI notes, samples, session clips with follow actions, effects and sends, the mix, and a render_bounce check of peak, clipping and silence. Use it when the person asks you to make, sketch or arrange a track, beat or loop.
 metadata:
   updated: 2026-11-21
 ---
@@ -44,6 +44,28 @@ Instrument facts that change the notes you write:
 
 `notes_set` adds notes by default. Give `replace: true` to write the whole clip again. A replace with an
 empty list on a clip with notes is refused; remove the clip with `clip_remove` instead.
+
+### A plugin instrument (an Audio Unit)
+
+Use an installed plugin when the person asks for one, for example a synth they own.
+
+1. Call `plugin_catalog` with `kind` `instrument` and a `filter` (a part of the name or the maker).
+   Keep the `identifier`. Do not guess it.
+2. Call `device_add` with the track and `plugin` (the identifier). The plugin takes the place of the
+   track's instrument. Keep the device id from the result.
+3. Call `plugin_params` with the device and a `filter` such as `cutoff` or `attack`. Each parameter has
+   a `key`, a range, a `default` and its `value` now. Page with `offset` while `nextOffset` is there.
+4. Set a value with `param_set`: the key (or the name) and a number inside the range. Report `value` and
+   `shown` from the result: they are read back from the plugin.
+5. For a sound from the plugin's own list, call `plugin_preset` without `preset` to see the factory
+   presets, then with the number or the name. Load the preset first and set single values after it,
+   because a preset replaces them. Many plugins have no factory presets.
+6. Another way to choose a sound: a MIDI program change at the start of the clip, if the plugin takes
+   one. Use `command_apply` with `setMIDIControls`: `status` 192 (program change, channel 1), `data1`
+   the program number from 0, `data2` 0, `tick` 0. Copy the example from `command_examples`.
+
+Effect plugins work the same way: `plugin_catalog` with `kind` `effect`, then `device_add` with
+`plugin` and an `index`. Render a short bounce to check that the plugin sounds, and report every warning.
 
 ## 3. An audio part (a sample or a loop)
 

@@ -65,11 +65,11 @@ The named tools take words:
 - A track: its id, its name, `master`, or its position from 1.
 - A device: its id, its name, or its position in the chain from 1.
 - A clip: its id, its name, or `"<track>/slot N"`.
-- A parameter: its key or its name from `effect_catalog`.
+- A parameter: its key or its name from `effect_catalog`, or from `plugin_params` for an Audio Unit.
 
 When a track, device or clip name matches more than one thing, the tool returns an error that lists them.
-Ask the person which one they mean. Do not guess. A parameter name takes the first match, so use the key
-from `effect_catalog`. A track named with a number hides the position with that number; use the id.
+Ask the person which one they mean. Do not guess. A built-in parameter name takes the first match, so use
+the key from `effect_catalog`. A track named with a number hides the position with that number; use the id.
 
 Some tools take only a track id (a UUID): `track_get`, `sample_drop`, `follow_simulate` and `launch`.
 Get the id from `track_list` first.
@@ -77,6 +77,7 @@ Get the id from `track_list` first.
 The named tools: `track_add`, `track_rename`, `track_set`, `track_remove`, `device_add`, `device_remove`,
 `device_move`, `device_bypass`, `param_set`, `clip_create`, `clip_set`, `clip_remove`, `notes_set`,
 `send_set`, `tempo_set`, `loop_set`. The Patch device has its own tools (skill `loopstudio-patch-device`).
+Audio Units have `plugin_catalog`, `plugin_params` and `plugin_preset` (section 6).
 
 `command_apply` takes every other edit as one JSON command, for example
 `{"setVolume": {"id": "<track id>", "db": -6}}`. Call `command_examples` and copy the example of the
@@ -103,12 +104,20 @@ the clicks of the person, so undo only your own changes, and only when the perso
 - `effect_catalog` lists every built-in effect and instrument with its parameter keys, ranges and
   defaults, the 808 pads with their notes, and the grooves. Read it before `device_add` or `param_set`.
 - `param_set` refuses a value outside the range. For a choice parameter, give the index of the choice.
-- `device_add` puts a built-in instrument at the front of a MIDI track, or in the place of the built-in
-  instrument that is there. It does not remove an Audio Unit instrument. A MIDI track made in the app
-  starts with the Apple DLS Synth, and only the first instrument plays. Read the chain with `track_get`
-  and remove the other instrument with `device_remove`.
-- An Audio Unit goes in with `command_apply` and `insertDevice`. Its parameters exist only after the app
-  has loaded the plugin. "The plugin has not reported its parameters yet" means: wait, then read again.
+- `device_add` puts an instrument at the front of a MIDI track, or in the place of the instrument that
+  is there (built-in or Audio Unit). The receipt names the device it `replaced`. A MIDI track made in
+  the app starts with the Apple DLS Synth, so a new instrument takes its place.
+- Audio Units (third-party plugins): `plugin_catalog` lists the installed ones with `filter` and `kind`
+  (instrument, effect, music effect). `device_add` with `plugin` (the identifier `type/subtype/manufacturer`,
+  or a name that only one plugin has) adds one and returns its device id. `plugin_params` lists its
+  parameters: key (`au.<address>`), name, group, range, default and the value now. It pages (`offset`,
+  `limit`, default 64) and takes `filter`, because a plugin can have hundreds. `param_set` takes the key
+  or the name and returns the value read back from the plugin. `plugin_preset` lists the factory presets
+  and loads one by number or name; a preset replaces the values you set before.
+- Audio Units in live mode: the playing plugin takes each value and preset at once, as its knob does.
+  The plugin's state keeps it, the app saves it, and there is no undo step. `ui_state` and
+  `render_bounce` use the plugin's values now. In file mode the server loads
+  its own instance, as a bounce does; `param_set` and `plugin_preset` are then one undo step each.
 - The Resonator takes its root from notes. By default the notes come from its own track. With
   `command_apply` and `setDeviceMIDIFrom` (`source`: a MIDI track id, or null for its own track), a
   Resonator on an audio track plays the notes of a MIDI track, also of a muted one. The root stays on

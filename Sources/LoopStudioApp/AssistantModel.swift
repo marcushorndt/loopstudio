@@ -99,6 +99,7 @@ final class AssistantModel {
         let session = AppSession(model: app, grouped: true)
         var registry = StandardTools.registry(session: session)
         for tool in StandardTools.namedTools(session: session) { registry.add(tool) }
+        for tool in StandardTools.pluginTools(session: session) { registry.add(tool) }
         for tool in AppTools.tools(model: app) { registry.add(tool) }
         let config = AssistantConfig(model: modelID, effort: effort)
         return AssistantEngine(transport: provider.transport(apiKey: apiKey), registry: registry, config: config)

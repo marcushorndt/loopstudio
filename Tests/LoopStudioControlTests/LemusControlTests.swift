@@ -24,8 +24,8 @@ private struct Client {
 }
 
 /// Lemus handover P3-4. An assistant builds a 303 line through the named tools: `track_add`, the Audio Unit
-/// through `command_apply` with `insertDevice` (`device_add` takes built-in devices only, as its description
-/// says), `clip_create`, `notes_set`, then `render_bounce`. The bounce loads the 303 in its own offline instance
+/// through `command_apply` with `insertDevice` (the raw command path; `device_add` with `plugin` is the named
+/// one, see `PluginToolsTests.swift`), `clip_create`, `notes_set`, then `render_bounce`. The bounce loads the 303 in its own offline instance
 /// (`OfflineRender.prepare`, out of process) and must not be silent. Runs only with `LOOPSTUDIO_LEMUS=1`.
 @Test func anAssistantCanBounceA303Line() async throws {
     guard ProcessInfo.processInfo.environment["LOOPSTUDIO_LEMUS"] == "1" else { return }

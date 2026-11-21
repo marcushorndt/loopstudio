@@ -9,10 +9,11 @@ public enum LoopStudioServer {
         var registry = StandardTools.registry(session: session)
         for tool in StandardTools.namedTools(session: session) { registry.add(tool) }
         for tool in StandardTools.noteTools(session: session) { registry.add(tool) }
+        for tool in StandardTools.pluginTools(session: session) { registry.add(tool) }
         for tool in skills.tools() { registry.add(tool) }
         for tool in extraTools { registry.add(tool) }
         var instructions = SkillCatalog.instructions + "\n" + StandardTools.instructions + "\n" + StandardTools.namedToolsNote
-            + "\n" + StandardTools.noteToolsNote
+            + "\n" + StandardTools.noteToolsNote + "\n" + StandardTools.pluginToolsNote
         if !note.isEmpty { instructions += "\n" + note }
         return MCPServer(instructions: instructions, registry: registry, resources: StandardTools.resources(session: session))
     }

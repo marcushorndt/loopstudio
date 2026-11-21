@@ -137,9 +137,11 @@ public enum SessionSimulator {
             let clip = sessionSlot.clip
             let length = clip.length
             let loops: Bool
+            // One pass for a follow time in loops: a looped MIDI clip repeats its cycle, not its length.
+            var pass = length
             switch clip {
             case .audio(let c): loops = c.loop
-            case .midi(let c): loops = c.loop
+            case .midi(let c): loops = c.loop; if c.loop { pass = c.cycle }
             case .dummy: loops = false
             }
             let count = startCounts[slot, default: 0]
@@ -158,7 +160,7 @@ public enum SessionSimulator {
                     switch follow.time.unit {
                     case .loops:
                         let passes = loops ? max(1, follow.time.amount) : 1
-                        followTick = tick + Tick(length.rawValue * passes)
+                        followTick = tick + Tick(pass.rawValue * passes)
                     case .ticks:
                         followTick = tick + Tick(max(1, follow.time.amount))
                     }

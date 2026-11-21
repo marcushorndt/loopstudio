@@ -281,13 +281,23 @@ extension Clip {
             a.start = a.start + head; a.length = rest; a.offset = a.offset + head
             a.gainEnvelope = a.gainEnvelope.map { AutomationMath.tail($0, from: head) }
             clip = .audio(a)
+        case .midi(var m) where m.loop:
+            // A looped clip keeps its notes; the second half starts later in the cycle.
+            let cycle = m.cycle.rawValue
+            m.loopOffset = Tick((m.loopPhase.rawValue + head.rawValue) % cycle)
+            m.loopLength = Tick(cycle)
+            m.start = m.start + head; m.length = rest
+            clip = .midi(m)
         case .midi(var m):
+            // The notes count from `start - loopPhase`. A note that crosses the cut starts at the new clip start.
+            let phase = m.loopPhase
+            let cut = head + phase
             m.start = m.start + head; m.length = rest
             m.notes = m.notes.compactMap { n in
                 let end = n.tick + n.length
-                guard end > head else { return nil }
+                guard end > cut else { return nil }
                 var n = n
-                if n.tick < head { n.length = end - head; n.tick = 0 } else { n.tick = n.tick - head }
+                if n.tick < cut { n.length = end - cut; n.tick = phase } else { n.tick = n.tick - head }
                 return n
             }
             clip = .midi(m)

@@ -52,6 +52,16 @@ arrangement. The arrangement has a loop brace, time selection, split at the play
 clip gain envelopes, and automation lanes per track. Returns and the master sit at the bottom of the
 arrangement and scroll with the tracks.
 
+A new MIDI clip in the arrangement loops, as in Live. Drag its right edge and the clip repeats its
+loop; drag its left edge and the loop runs on to the left, with every note at its old place. The Loop
+Length field in the clip panel and the loop bar of the piano roll set one cycle. With Loop off, the
+clip plays its notes once and keeps its start and length. A split, a copy or a Capture keeps the sound.
+
+Clips on one track never overlap. A new clip fills only free space: it ends at two bars or at the next
+clip. A clip that you move, copy, paste or drop wins: the part of another clip that it covers is cut
+away, and what is left of that clip still sounds at the same time. An edge stops at the next clip.
+Option at the drop copies a clip; Command skips the grid for every drag in the arrangement.
+
 **Audio clips.** Warping with warp markers in six modes: Beats (cut at the transients or on a note
 grid, with loop and envelope settings), Tones (aligned grains), Texture (loose grains with Flux),
 Re-Pitch (speed and pitch together), Complex and Complex Pro (Rubber Band R2 and R3, with
@@ -64,8 +74,8 @@ master (resampling); takes that start and end on the bar; a count-in; a metronom
 
 **Notes in audio.** The Notes page of an audio clip works like Melodyne's polyphonic mode: the
 analysis finds the notes in the file, also the notes of a chord, and shows each one as a blob at its
-pitch, as long as it sounds and as thick as it is loud. Drag a note up or down (semitones, Option for
-cents), sideways in time, or by its right end to stretch it. A double click or Tune puts a note on
+pitch, as long as it sounds and as thick as it is loud. Drag a note up or down (semitones, Command for
+cents), sideways in time, or by its right end to stretch it. Option at the drop copies the notes. A double click or Tune puts a note on
 the nearest semitone; Delete silences it. A note that only changes its level keeps every detail of
 the recording; a moved note is built again from its partials, with its formants kept. Each edit
 renders a new file from the original, and the clip switches to it in one undo step. A box drag,
@@ -85,7 +95,9 @@ seed picks the key, the mode, the chords and the bell, so a new piece needs only
 (sustain, mod wheel, pitch bend, pressure, program) with ramps or steps, a draw mode (B) that draws
 notes and automation steps, band marking, arrow keys that move notes on the grid, grooves that
 swing a clip without moving its notes, quantize with an amount, humanize. The computer keyboard
-plays notes (M).
+plays notes (M). Option and a drag copies notes, Command and a drag skips the grid, Control and a
+drag changes the velocity. After a box drag, ⌘D copies the whole time of the box, on the grid: mark
+about one bar around one note on 1, and each ⌘D adds one bar with one note on 1.
 
 **Built-in devices.** Effects: Utility, Auto Filter, Tone EQ, EQ One to EQ Eight, Delay, Tape Echo, Overdrive,
 Reverb, Compressor, Limiter, Multiband Compressor, Live Cut (a port of Livecut with the BBCut

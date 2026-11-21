@@ -168,6 +168,9 @@ final class AppModel {
     @ObservationIgnored var noteEditorFocus = false
     /// Notes marked in the piano roll of the selected clip. Delete removes them instead of the clip.
     var selectedNotes: Set<MIDINote> = []
+    /// The time a box drag in the piano roll marked, on the grid, with the notes it marked. ⌘D copies that
+    /// whole time while the marking is still exactly those notes; any other marking makes it stale.
+    @ObservationIgnored var noteBox: (clip: ClipID, range: Range<Int64>, notes: Set<MIDINote>)?
     /// Counts the arrow-key moves of the marked notes: the piano roll scrolls after each one to keep them in view.
     var noteNudges = 0
     /// The pen of the piano roll: a click or a drag draws notes, a click on a note deletes it.
@@ -1394,16 +1397,27 @@ final class AppModel {
     }
 
     /// Moves every clip in `ids` by the same time and track offset, as one undo step.
-    func moveClips(_ ids: [ClipID], deltaTicks: Int64, trackShift: Int) {
-        var commands: [Command] = []
+    /// Moves the clips, or with `copy` (Option at the drop) leaves them and places copies there; the copies
+    /// are marked. A placed clip wins: what it covers of other clips on its track is cut away. One undo step.
+    func moveClips(_ ids: [ClipID], deltaTicks: Int64, trackShift: Int, copy: Bool = false) {
+        var placed: [(track: TrackID, clip: Clip)] = []
         let tracks = orderedTracks
         for id in ids {
             guard let (trackID, clip) = project.findClip(id), let from = tracks.firstIndex(where: { $0.id == trackID }),
                   tracks[from].clips.contains(where: { $0.id == id }) else { continue }
             let to = min(max(0, from + trackShift), tracks.count - 1)
-            commands.append(.moveClip(clip: id, toTrack: tracks[to].id, start: Tick(max(0, clip.start.rawValue + deltaTicks))))
+            let start = Tick(max(0, clip.start.rawValue + deltaTicks))
+            guard copy || start != clip.start || to != from else { continue }
+            let moved = copy ? fresh(clip, start: start) : clip.with(start: start, length: clip.length)
+            guard fits(moved, tracks[to].kind) else { continue }
+            placed.append((tracks[to].id, moved))
         }
-        if !commands.isEmpty { apply(.batch(commands: commands)) }
+        guard !placed.isEmpty else { return }
+        apply(.batch(commands: project.placing(placed)))
+        if copy {
+            selectedClips = Set(placed.map(\.clip.id))
+            if let first = placed.first { selectedClip = first.clip.id }
+        }
     }
 
     func toggleLoop() {
@@ -2016,8 +2030,20 @@ final class AppModel {
         detailTab = .clip
     }
 
+    /// A new arrangement clip loops, as in Live: its edges extend the loop. It fills only free space: it ends
+    /// at two bars or at the next clip, and a gap shorter than one grid step takes no clip.
     func createMIDIClip(track: TrackID, at tick: Tick) {
-        let clip = MIDIClip(start: snap(tick), length: Tick(barTicks * 2))
+        guard let t = project.track(track) else { return }
+        // A double click on a clip opens it; it never makes a clip there.
+        guard !t.clips.contains(where: { $0.start <= tick && tick < $0.start + $0.length }) else { return }
+        var start = snap(tick)
+        // Snapped back into the clip before: the new clip starts where that one ends.
+        if let c = t.clips.first(where: { $0.start <= start && start < $0.start + $0.length }) { start = c.start + c.length }
+        guard let room = t.room(at: start, wanted: Tick(barTicks * 2), minimum: Tick(max(1, arrangementGrid))) else {
+            status = "No room for a new clip there"
+            return
+        }
+        let clip = MIDIClip.arrangement(start: start, length: room)
         apply(.insertClip(track: track, clip: .midi(clip)))
         selectedClip = clip.id
         selectedTrack = track
@@ -2316,7 +2342,8 @@ final class AppModel {
                 guard let self, let asset = await self.importAudio(url), self.project.track(track) != nil else { continue }
                 let length = self.lengthTicks(of: asset, from: start)
                 let clip = self.newAudioClip(asset: asset, start: start, length: length)
-                self.apply(.insertClip(track: track, clip: .audio(clip)))
+                // A dropped file wins over the clips it covers, as any placed clip.
+                self.apply(.placeClip(track: track, clip: .audio(clip)))
                 self.selectedClip = clip.id
                 start = start + length
             }
@@ -2393,6 +2420,9 @@ final class AppModel {
         let held = flags.contains(.option) || flags.contains(.command)
         return sampleGrid ? held : !held
     }
+
+    /// `snap` for a pointer in the arrangement: Command held skips the grid (or snaps when it is off).
+    func snapPointer(_ tick: Tick) -> Tick { snap(tick, alt: NSEvent.modifierFlags.contains(.command)) }
 
     func snap(_ tick: Tick, alt: Bool = false) -> Tick {
         guard snapNotes != alt else { return Tick(max(0, tick.rawValue)) }

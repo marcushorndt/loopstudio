@@ -124,7 +124,7 @@ struct ArrangementView: View {
                                 let last = model.rowIndex(atY: max(0, m.maxY))
                                 guard first <= last else { return }
                                 let ids = Set(tracks[first...last].map(\.id))
-                                let a = model.snap(xTick(m.minX, model)), b = model.snap(xTick(m.maxX, model))
+                                let a = model.snapPointer(xTick(m.minX, model)), b = model.snapPointer(xTick(m.maxX, model))
                                 model.selectRange(from: a, to: b > a ? b : a + Tick(Tick.perQuarter), tracks: ids)
                             })
                         // A pinch zooms in time; the bar under the fingers stays under them.
@@ -346,7 +346,7 @@ struct DropMark: Equatable {
 
     private func update(_ info: DropInfo) {
         if DragPasteboard.carriesDevices { mark.wrappedValue = nil; return }
-        let tick = model.snap(xTick(info.location.x, model))
+        let tick = model.snapPointer(xTick(info.location.x, model))
         guard let file = DragPasteboard.files.first else { mark.wrappedValue = DropMark(tick: tick, length: Tick(model.barTicks), name: ""); return }
         let seconds = DragPasteboard.audioSeconds(file) ?? 2
         let map = model.project.tempoMap
@@ -497,7 +497,7 @@ private struct Lane: View {
             model.selectedTrack = track.id
             model.clearSelection()
             if v.location.y < model.laneHeight(track) {
-                model.seekFromClick(to: model.snap(xTick(v.location.x, model), alt: NSEvent.modifierFlags.contains(.option)))
+                model.seekFromClick(to: model.snap(xTick(v.location.x, model), alt: NSEvent.modifierFlags.contains(.command)))
             }
         })
         .contextMenu { LaneMenu(track: track) }
@@ -528,27 +528,47 @@ private struct ArrangementClip: View {
     /// A drag in the body marks a range; a plain click there places the playhead instead.
     @State private var marking = false
 
-    /// The earliest start of the left edge: the first sample of an audio file, else the timeline start.
-    /// A looping audio clip goes round its file, so it can start anywhere.
+    /// The earliest start of the left edge: the first sample of an audio file, else the timeline start, and
+    /// never over the end of the clip before it. A looping audio clip goes round its file, so it can start anywhere.
     private var earliestStart: Tick {
-        if case .audio(let a) = clip, !a.loop || model.sourceTicks(of: a) == nil { return max(0, clip.start - a.offset) }
-        return 0
+        let neighbour = track.edgeLimits(of: clip.id).earliest
+        if case .audio(let a) = clip, !a.loop || model.sourceTicks(of: a) == nil { return max(neighbour, clip.start - a.offset) }
+        return neighbour
     }
 
-    /// The left edge position for a drag of `dx` points: snapped, and stopped at the file start and one grid step before the end.
+    /// The left edge position for a drag of `dx` points: snapped (Command skips the grid), and stopped at
+    /// the file start, the clip before, and one grid step before the end.
     private func trimTarget(_ dx: CGFloat) -> Tick {
         let end = clip.start + clip.length
-        let wanted = model.snap(xTick(tickX(clip.start, model) + dx, model))
+        let wanted = model.snap(xTick(tickX(clip.start, model) + dx, model), alt: NSEvent.modifierFlags.contains(.command))
         let latest = end - Tick(max(1, min(clip.length.rawValue - 1, Int64(Tick.perQuarter / 4))))
         return min(max(wanted, earliestStart), latest)
     }
 
+    /// The right edge position for a drag of `dx` points: snapped (Command skips the grid), after the start,
+    /// and stopped at the start of the next clip.
+    private func resizeTarget(_ dx: CGFloat) -> Tick {
+        let end = model.snap(xTick(tickX(clip.start + clip.length, model) + dx, model), alt: NSEvent.modifierFlags.contains(.command))
+        let latest = track.edgeLimits(of: clip.id).latest
+        return min(max(end, clip.start + Tick(1)), latest ?? end)
+    }
+
+    /// A MIDI clip as it will be after the edges move to `start` and `end`, for drawing during the drag.
+    static func preview(_ m: MIDIClip, start: Tick, end: Tick) -> MIDIClip {
+        guard start != m.start || end != m.start + m.length else { return m }
+        var clip = Clip.midi(m)
+        if start != m.start, let c = clip.trimmingStart(to: start) { clip = c }
+        if end != m.start + m.length, let c = clip.endingAt(end) { clip = c }
+        if case .midi(let out) = clip { return out }
+        return m
+    }
+
     /// The clip being dragged follows its own gesture; the rest of a marked group follows it.
-    /// Where a header drag puts the clip: its new start (on the grid unless ⌘ or Option is held) and the
+    /// Where a header drag puts the clip: its new start (on the grid unless Command is held) and the
     /// number of track rows it moves.
     private func moveTarget(_ t: CGSize) -> (start: Tick, shift: Int) {
         let flags = NSEvent.modifierFlags
-        let start = model.snap(xTick(tickX(clip.start, model) + t.width, model), alt: flags.contains(.option) || flags.contains(.command))
+        let start = model.snap(xTick(tickX(clip.start, model) + t.width, model), alt: flags.contains(.command))
         let shift = model.rowIndex(atY: model.rowTop(trackIndex) + model.laneHeight(track) / 2 + t.height) - trackIndex
         return (start, shift)
     }
@@ -581,7 +601,10 @@ private struct ArrangementClip: View {
                 EnvelopeLine(points: env, length: a.length, color: Theme.text.opacity(0.85)).padding(.top, 16).padding(.bottom, 3)
             }
             if !clip.lanes.isEmpty { MiniCurves(clip: clip, owner: track).padding(.top, 16).padding(.bottom, 3).padding(.horizontal, 2) }
-            if case .midi(let m) = clip { MiniNotes(clip: m).padding(.top, 16).padding(.bottom, 3).padding(.horizontal, 2) }
+            if case .midi(let m) = clip {
+                // While an edge is dragged, a looped clip shows its loop running on into the new range.
+                MiniNotes(clip: Self.preview(m, start: shownStart, end: shownEnd)).padding(.top, 16).padding(.bottom, 3).padding(.horizontal, 2)
+            }
             Text(model.clipName(clip)).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.onTint)
                 .padding(.horizontal, 6).padding(.top, 3).lineLimit(1)
         }
@@ -590,7 +613,7 @@ private struct ArrangementClip: View {
         .saturation(clip.isDeactivated ? 0 : 1).opacity(clip.isDeactivated ? 0.5 : 1)
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(selected ? Theme.text : tint.opacity(0.55), lineWidth: selected ? 1.5 : 1))
         // The header: a click marks the clip, a drag moves it. The body: a click places the playhead, a drag
-        // marks a time range in the clip. Both honour the grid; Option does the opposite.
+        // marks a time range in the clip. Both honour the grid; Command does the opposite.
         .overlay(alignment: .top) {
             Rectangle().fill(.clear).frame(height: Self.headerHeight).contentShape(Rectangle())
                 .onTapGesture {
@@ -618,23 +641,24 @@ private struct ArrangementClip: View {
                         drag = .zero
                         model.groupDrag = .zero
                         let target = moveTarget(g.translation)
+                        // Option held at the drop: the clips stay, copies land there (as in every program).
                         model.moveClips(Array(model.selectedClips.union([clip.id])), deltaTicks: target.start.rawValue - clip.start.rawValue,
-                                        trackShift: target.shift)
+                                        trackShift: target.shift, copy: NSEvent.modifierFlags.contains(.option))
                     })
-                .hint("Header: click to mark the clip (while stopped, the playhead goes to its start), drag to move it. ⌘ or Option skips the grid.")
+                .hint("Header: click to mark the clip (while stopped, the playhead goes to its start), drag to move it. Option at the drop copies it. Command skips the grid. A clip placed over another cuts that one away.")
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(.clear).frame(height: max(0, model.laneHeight(track) - 6 - Self.headerHeight)).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { g in
                         guard abs(g.translation.width) > 3 else { return }
-                        let alt = NSEvent.modifierFlags.contains(.option)
+                        let alt = NSEvent.modifierFlags.contains(.command)
                         marking = true
                         model.selectRange(from: model.snap(bodyTick(g.startLocation.x), alt: alt),
                                           to: model.snap(bodyTick(g.location.x), alt: alt), tracks: [track.id])
                     }
                     .onEnded { g in
-                        let alt = NSEvent.modifierFlags.contains(.option)
+                        let alt = NSEvent.modifierFlags.contains(.command)
                         if marking {
                             model.selectRange(from: model.snap(bodyTick(g.startLocation.x), alt: alt),
                                               to: model.snap(bodyTick(g.location.x), alt: alt), tracks: [track.id])
@@ -644,7 +668,7 @@ private struct ArrangementClip: View {
                         }
                         marking = false
                     })
-                .hint("Body: click to place the playhead (while playing, the insert marker: Space or Stop goes there), drag to mark a range. ⌘E splits the clip at its ends, Delete takes it out and leaves a gap, ⇧⌘Delete takes the time out of the arrangement. Option skips the grid.")
+                .hint("Body: click to place the playhead (while playing, the insert marker: Space or Stop goes there), drag to mark a range. ⌘E splits the clip at its ends, Delete takes it out and leaves a gap, ⇧⌘Delete takes the time out of the arrangement. Command skips the grid.")
         }
         // A clip narrower than its two grips has no body to grab: the grips go, the clip can still be moved.
         .overlay(alignment: .leading) {
@@ -658,26 +682,26 @@ private struct ArrangementClip: View {
                         trimStart = nil
                         guard start != clip.start else { return }
                         let period: Tick? = { if case .audio(let a) = clip { return model.sourceTicks(of: a) }; return nil }()
-                        if let trimmed = clip.trimmingStart(to: start, period: period) { model.apply(.setClip(clip: trimmed)) }
+                        if let trimmed = clip.trimmingStart(to: start, period: period) { model.apply(.placeClip(track: track.id, clip: trimmed)) }
                         else { model.status = "The clip cannot start there" }
                     })
                 .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                .hint("Drag to trim the start. The sound stays in place.")
+                .hint("Drag to trim the start. The sound stays in place; a looped MIDI clip runs its loop on to the left. The edge stops at the clip before. Command skips the grid.")
             }
         }
         .overlay(alignment: .trailing) {
             if w >= 24 { Rectangle().fill(.clear).frame(width: 8).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { g in
-                        let end = model.snap(xTick(tickX(clip.start + clip.length, model) + g.translation.width, model))
-                        resizeEnd = max(end, clip.start + Tick(1))
-                    }
+                    .onChanged { g in resizeEnd = resizeTarget(g.translation.width) }
                     .onEnded { g in
-                        let end = model.snap(xTick(tickX(clip.start + clip.length, model) + g.translation.width, model))
+                        let end = resizeTarget(g.translation.width)
                         resizeEnd = nil
-                        if end > clip.start { model.apply(.setClipRange(clip: clip.id, start: clip.start, length: end - clip.start)) }
+                        // A looped MIDI clip keeps its cycle, so a longer clip repeats it.
+                        guard end != clip.start + clip.length, let resized = clip.endingAt(end) else { return }
+                        model.apply(.placeClip(track: track.id, clip: resized))
                     })
                 .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .hint("Drag to set the end. A looped MIDI clip repeats its loop. The edge stops at the next clip. Command skips the grid.")
             }
         }
         .offset(x: x + trim + shown.width, y: 3 + shown.height)
@@ -745,7 +769,7 @@ private struct LoopBrace: View {
                     .offset(x: x0, y: rulerHeight - 10)
                     .gesture(DragGesture().onChanged { dragStart = $0.translation.width; dragEnd = $0.translation.width }.onEnded { g in
                         dragStart = 0; dragEnd = 0
-                        let start = model.snap(xTick(tickX(loop.start, model) + g.translation.width, model))
+                        let start = model.snapPointer(xTick(tickX(loop.start, model) + g.translation.width, model))
                         model.setLoop(start: start, end: Tick(start.rawValue + length))
                     })
                     .onTapGesture { model.toggleLoop() }
@@ -753,12 +777,12 @@ private struct LoopBrace: View {
                           : "Loop is off. Click the brace to turn it on (⇧⌘L); drag it or its ends to set the range first.")
                 handle(x: x0, tint: tint).gesture(DragGesture().onChanged { dragStart = $0.translation.width }.onEnded { g in
                     dragStart = 0
-                    model.setLoop(start: model.snap(xTick(tickX(loop.start, model) + g.translation.width, model)), end: loop.end)
+                    model.setLoop(start: model.snapPointer(xTick(tickX(loop.start, model) + g.translation.width, model)), end: loop.end)
                 })
                 .hint("Loop start")
                 handle(x: x1 - 6, tint: tint).gesture(DragGesture().onChanged { dragEnd = $0.translation.width }.onEnded { g in
                     dragEnd = 0
-                    model.setLoop(start: loop.start, end: model.snap(xTick(tickX(loop.end, model) + g.translation.width, model)))
+                    model.setLoop(start: loop.start, end: model.snapPointer(xTick(tickX(loop.end, model) + g.translation.width, model)))
                 })
                 .hint("Loop end")
             }
@@ -885,17 +909,30 @@ private struct MainLaneCurve: View {
     }
 }
 
+/// The notes of a MIDI clip as they sound: a looped clip shows its cycle again and again over the whole
+/// clip, with a faint line where each cycle starts.
 private struct MiniNotes: View {
     let clip: MIDIClip
 
     var body: some View {
         Canvas { ctx, size in
-            guard let lo = clip.notes.map(\.pitch).min(), let hi = clip.notes.map(\.pitch).max() else { return }
+            let total = Double(max(1, clip.length.rawValue))
+            if clip.loop {
+                let cycle = clip.cycle.rawValue
+                var t = cycle - clip.loopPhase.rawValue
+                while t < clip.length.rawValue {
+                    let x = CGFloat(Double(t) / total) * size.width
+                    ctx.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(Theme.text.opacity(0.18)))
+                    t += cycle
+                }
+            }
+            let notes = clip.unrolledNotes
+            guard let lo = notes.map(\.pitch).min(), let hi = notes.map(\.pitch).max() else { return }
             let span = max(12, Int(hi) - Int(lo) + 1)
             let rowH = size.height / CGFloat(span)
-            for n in clip.notes {
-                let x = CGFloat(Double(n.tick.rawValue) / Double(max(1, clip.length.rawValue))) * size.width
-                let w = max(2, CGFloat(Double(n.length.rawValue) / Double(max(1, clip.length.rawValue))) * size.width)
+            for n in notes {
+                let x = CGFloat(Double(n.tick.rawValue) / total) * size.width
+                let w = max(2, CGFloat(Double(n.length.rawValue) / total) * size.width)
                 let y = CGFloat(Int(hi) - Int(n.pitch)) * rowH
                 ctx.fill(Path(CGRect(x: x, y: y, width: w, height: max(1.5, rowH - 0.5))), with: .color(Theme.text.opacity(0.75)))
             }

@@ -165,6 +165,7 @@ public enum StandardTools {
             name: "sample_drop", title: "Drop a sample",
             description: """
             Put a sample on an audio track, on the timeline or in a session slot, the way dragging it in would. \
+            On the timeline the new clip wins: the parts of other clips it covers on the track are cut away. \
             The clip gets the project's default fade (so it never clicks) and loops or plays once by the auto-loop rule \
             (short samples loop, long samples play once). Override with 'loop'. Without 'lengthTicks' the clip is as long as the sample at the project tempo.
             """,
@@ -194,7 +195,7 @@ public enum StandardTools {
                 clip.start = 0
                 try await session.apply(.setSlot(track: trackID, index: slot, slot: SessionSlot(clip: .audio(clip))))
             } else {
-                try await session.apply(.insertClip(track: trackID, clip: .audio(clip)))
+                try await session.apply(.placeClip(track: trackID, clip: .audio(clip)))
             }
             return .object(["clip": .string(clip.id.description), "loop": .bool(clip.loop),
                             "fadeMs": .number(clip.fadeInMs), "lengthTicks": .number(Double(clip.length.rawValue))])
@@ -585,6 +586,11 @@ public enum StandardTools {
             ("moveClip", .moveClip(clip: ClipID(uuid(4)), toTrack: track.id, start: 3840)),
             ("setClipRange", .setClipRange(clip: ClipID(uuid(4)), start: 0, length: 7680)),
             ("setClipLoop", .setClipLoop(clip: ClipID(uuid(4)), loop: true)),
+            ("setMIDILoop (a looped MIDI clip repeats its notes in [0, length) over the whole clip; offset: where in the cycle the clip starts; null: the clip length, 0)",
+             .setMIDILoop(clip: ClipID(uuid(4)), length: 3840, offset: 1920)),
+            ("placeClip (insert, or move by its id, and cut away the parts of other clips on the track that it covers; insertClip does not cut)",
+             .placeClip(track: TrackID(uuid(7)), clip: .midi(MIDIClip.arrangement(id: ClipID(uuid(4)), start: 7680, length: 15360,
+                                                                                  notes: [MIDINote(tick: 0, length: 480, pitch: 36)])))),
             ("setTempoPoints", .setTempoPoints(points: [TempoPoint(tick: 0, bpm: 100, ramp: true), TempoPoint(tick: 15360, bpm: 128)])),
             ("setLoop", .setLoop(loop: LoopRegion(start: 0, end: 15360))),
             ("setRandomSeed", .setRandomSeed(seed: 7)),

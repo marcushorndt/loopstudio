@@ -69,8 +69,12 @@ enum ControlLane: Hashable {
 
 /// A piano roll for one MIDI clip. At zoom 1 the clip fills the width of the panel.
 /// Double-click an empty cell to add a note, click a note to select it, drag it to move it, drag an edge
-/// to change its length, double-click it to delete it. A drag on empty space marks the notes in a rectangle.
+/// to change its length, double-click it to delete it. A drag on empty space marks the notes in a rectangle;
+/// ⌘D then copies the whole time of the box (on the grid), not only the span of its notes.
+/// Option and a drag copies the notes; Command and a drag (a move or an edge) skips the grid, or snaps when
+/// snap is off; Control and a drag changes the velocity. Shift-click and Command-click mark one more note.
 /// The pen (B) draws with a click or a drag. The grid follows the zoom; snap (⌘4) can be off.
+/// A looped clip shows and edits one cycle (`MIDIClip.editSpan`); the loop bar sets the cycle.
 struct PianoRoll: View {
     @Environment(AppModel.self) private var model
     let clip: MIDIClip
@@ -125,7 +129,7 @@ struct PianoRoll: View {
     /// The last click on a breakpoint: a second one right after removes it.
     @State private var lastLaneTap: (date: Date, tick: Int64)?
 
-    private var beats: Double { max(1, Double(clip.length.rawValue) / Double(Tick.perQuarter)) }
+    private var beats: Double { max(1, Double(clip.editSpan.rawValue) / Double(Tick.perQuarter)) }
     /// Room past the end of the clip, so the loop can be made longer.
     private var roomBeats: Double { beats + max(4, beats * 0.5) }
     private var pxPerBeat: CGFloat { max(8, (visibleWidth - keysWidth - 2) / CGFloat(beats)) * CGFloat(zoom) }
@@ -230,7 +234,7 @@ struct PianoRoll: View {
                                     .allowsHitTesting(false)
                             }
                             litNotes
-                            ClipPlayhead(clip: clip.id, period: clip.length) { CGFloat($0.quarters) * pxPerBeat }
+                            ClipPlayhead(clip: clip.id, period: clip.editSpan, phase: clip.loop ? clip.loopPhase : 0) { CGFloat($0.quarters) * pxPerBeat }
                         }
                         .frame(width: width, height: height)
                     }
@@ -312,7 +316,7 @@ struct PianoRoll: View {
 
     /// The loop bar: a brace from the clip start to its length, with bar numbers. Drag the end to set the length.
     private var loopBar: some View {
-        let shown = draftLength ?? clip.length
+        let shown = draftLength ?? clip.editSpan
         return Canvas { ctx, size in
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.panel))
             let barBeats = Double(model.barTicks) / Double(Tick.perQuarter)
@@ -335,19 +339,25 @@ struct PianoRoll: View {
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 1)
             .onChanged { v in
-                // The end of the brace moves; a beat is the smallest loop. Option drags free of the grid.
-                let free = NSEvent.modifierFlags.contains(.option)
+                // The end of the brace moves; a beat is the smallest loop. Command drags free of the grid.
+                let free = NSEvent.modifierFlags.contains(.command)
                 var raw = Int64(Double(v.location.x / pxPerBeat) * Double(Tick.perQuarter))
                 if !free { raw = (raw + Tick.perQuarter / 2) / Tick.perQuarter * Tick.perQuarter }
                 draftLength = Tick(max(free ? division : Tick.perQuarter, raw))
             }
             .onEnded { _ in
-                if let length = draftLength, length != clip.length {
-                    model.apply(.setClipRange(clip: clip.id, start: clip.start, length: length))
+                if let length = draftLength, length != clip.editSpan {
+                    // A looped clip with a cycle of its own (an arrangement clip) changes the cycle and keeps its
+                    // length, so the loop repeats more or less often. Any other clip changes its length.
+                    if clip.loop && clip.loopLength != nil {
+                        model.apply(.setMIDILoop(clip: clip.id, length: length, offset: clip.loopOffset))
+                    } else {
+                        model.apply(.setClipRange(clip: clip.id, start: clip.start, length: length))
+                    }
                 }
                 draftLength = nil
             })
-        .hint("Loop bar. Drag the end to set the clip's loop length; notes past the end stay but do not play. Option drags free of the grid.")
+        .hint("Loop bar. Drag the end to set the clip's loop length; notes past the end stay but do not play. In the arrangement the clip keeps its length and repeats the loop. Command drags free of the grid.")
     }
 
     private var marked: [MIDINote] { clip.notes.filter { model.selectedNotes.contains($0) } }
@@ -434,7 +444,7 @@ struct PianoRoll: View {
     private func laneTick(atX x: CGFloat) -> Int64 {
         let step = max(1, division)
         let raw = Int64((Double(max(0, x) / pxPerBeat) * Double(Tick.perQuarter)).rounded())
-        return min(raw / step * step, max(0, clip.length.rawValue - 1))
+        return min(raw / step * step, max(0, clip.editSpan.rawValue - 1))
     }
 
     /// The controls of the shown lane, in tick order.
@@ -662,7 +672,7 @@ struct PianoRoll: View {
                 applyVelocity(model, clip, targets: d.targets, start: d.start, delta: delta)
             }
             .onEnded { _ in velocityDrag = nil; lineDrag = nil })
-        .hint("Velocity lane. Drag a marker up or down; marked notes change together. Command (or Control) and a drag on a note does the same. Option and drag: a velocity line.")
+        .hint("Velocity lane. Drag a marker up or down; marked notes change together. Control and a drag on a note does the same. Option and drag: a velocity line.")
     }
 
     /// The velocities under a line from `a` to `b`: each note between them (the marked notes, or all) takes the
@@ -738,8 +748,8 @@ struct PianoRoll: View {
             guard all || model.selectedNotes.contains(n) else { return n }
             var h = n
             let dt = Int64((Double.random(in: -1...1) * maxShift).rounded())
-            h.tick = Tick(min(max(0, n.tick.rawValue + dt), max(0, clip.length.rawValue - 1)))
-            h.length = Tick(max(1, min(n.length.rawValue, clip.length.rawValue - h.tick.rawValue)))
+            h.tick = Tick(min(max(0, n.tick.rawValue + dt), max(0, clip.editSpan.rawValue - 1)))
+            h.length = Tick(max(1, min(n.length.rawValue, clip.editSpan.rawValue - h.tick.rawValue)))
             let dv = Int((Double.random(in: -1...1) * maxVelocity).rounded())
             h.velocity = UInt8(min(127, max(1, Int(n.velocity) + dv)))
             moved.insert(h)
@@ -761,8 +771,8 @@ struct PianoRoll: View {
             var q = n
             let onGrid = (n.tick.rawValue + step / 2) / step * step
             let target = n.tick.rawValue + Int64((Double(onGrid - n.tick.rawValue) * amount).rounded())
-            q.tick = Tick(min(max(0, target), max(0, clip.length.rawValue - 1)))
-            q.length = Tick(max(1, min(n.length.rawValue, clip.length.rawValue - q.tick.rawValue)))
+            q.tick = Tick(min(max(0, target), max(0, clip.editSpan.rawValue - 1)))
+            q.length = Tick(max(1, min(n.length.rawValue, clip.editSpan.rawValue - q.tick.rawValue)))
             moved.insert(q)
             return q
         }
@@ -788,7 +798,7 @@ struct PianoRoll: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.transportPlaying)) { _ in
             Canvas { ctx, _ in
                 guard let offset = model.clipPlayOffset(clip.id) else { return }
-                let at = offset.rawValue % max(1, clip.length.rawValue)
+                let at = offset.rawValue % max(1, clip.editSpan.rawValue)
                 let mask = litKeys
                 for note in clip.notes where Self.isLit(mask, Int(note.pitch)) {
                     let start = note.tick.rawValue, end = start + note.length.rawValue
@@ -847,7 +857,7 @@ struct PianoRoll: View {
             tick += step
         }
         // Past the end of the clip nothing plays.
-        let end = CGFloat(Double(clip.length.rawValue) / Double(Tick.perQuarter)) * pxPerBeat
+        let end = CGFloat(Double(clip.editSpan.rawValue) / Double(Tick.perQuarter)) * pxPerBeat
         ctx.fill(Path(CGRect(x: end, y: 0, width: max(0, size.width - end), height: size.height)), with: .color(.black.opacity(0.35)))
     }
 
@@ -855,14 +865,14 @@ struct PianoRoll: View {
     private func cell(_ point: CGPoint, step: Int64) -> (tick: Int64, pitch: Int)? {
         let tick = Int64(Double(point.x / pxPerBeat) * Double(Tick.perQuarter)) / step * step
         let pitch = highPitch - Int(point.y / rowHeight)
-        guard tick >= 0, tick < clip.length.rawValue, (lowPitch...highPitch).contains(pitch) else { return nil }
+        guard tick >= 0, tick < clip.editSpan.rawValue, (lowPitch...highPitch).contains(pitch) else { return nil }
         return (tick, pitch)
     }
 
     /// A double-click adds a note with the last used length. With snap off it starts on the exact tick.
     private func add(at point: CGPoint) {
         guard let (tick, pitch) = cell(point, step: grid) else { return }
-        let note = MIDINote(tick: Tick(tick), length: Tick(min(lastLength, clip.length.rawValue - tick)), pitch: UInt8(pitch),
+        let note = MIDINote(tick: Tick(tick), length: Tick(min(lastLength, clip.editSpan.rawValue - tick)), pitch: UInt8(pitch),
                             velocity: model.newNoteVelocity)
         model.setNotes(clip.id, clip.notes + [note])
         model.selectedNotes = [note]
@@ -888,7 +898,15 @@ struct PianoRoll: View {
                 }
                 model.selectedNotes = bandBase.union(hit)
             }
-            .onEnded { _ in band = nil }
+            .onEnded { g in
+                band = nil
+                // The box's time on the grid: ⌘D copies all of it, not only the span of its notes. A box that
+                // added to an older marking has no single time, so ⌘D copies the notes as before.
+                let a = Int64(Double(g.startLocation.x / pxPerBeat) * Double(Tick.perQuarter))
+                let b = Int64(Double(g.location.x / pxPerBeat) * Double(Tick.perQuarter))
+                let range = NoteRangeDuplicate.range(from: a, to: b, grid: division)
+                model.noteBox = bandBase.isEmpty && !model.selectedNotes.isEmpty ? (clip.id, range, model.selectedNotes) : nil
+            }
     }
 
     /// The pen: every grid cell the drag crosses gets a note of one grid step at the pitch under the pointer.
@@ -898,7 +916,7 @@ struct PianoRoll: View {
                 guard let (tick, pitch) = cell(g.location, step: division) else { return }
                 let taken = (clip.notes + drawn).contains { $0.pitch == UInt8(pitch) && $0.tick.rawValue <= tick && tick < $0.tick.rawValue + $0.length.rawValue }
                 guard !taken else { return }
-                drawn.append(MIDINote(tick: Tick(tick), length: Tick(min(division, clip.length.rawValue - tick)), pitch: UInt8(pitch),
+                drawn.append(MIDINote(tick: Tick(tick), length: Tick(min(division, clip.editSpan.rawValue - tick)), pitch: UInt8(pitch),
                                       velocity: model.newNoteVelocity))
                 if model.previewNotes { model.auditionNote(UInt8(pitch), velocity: model.newNoteVelocity) }
             }
@@ -1073,9 +1091,10 @@ private struct NoteView: View {
                         if dragMode == nil {
                             let flags = NSEvent.modifierFlags
                             invert = false
-                            if flags.contains(.control) || flags.contains(.command) {
-                                // Command (as in Live) or Control at the start: the note stays, the drag up or
-                                // down changes the velocity. Command pressed later, during a move, switches the grid.
+                            if flags.contains(.control) {
+                                // Control at the start: the note stays, the drag up or down changes the velocity.
+                                // Command is the grid key: a Command drag moves the note off the grid (or onto it
+                                // when snap is off), and a Command click without a drag only marks the note.
                                 let group = selected && model.selectedNotes.count > 1 ? clip.notes.filter { model.selectedNotes.contains($0) } : [note]
                                 dragMode = .velocity(targets: group, start: group.map(\.velocity))
                             } else {
@@ -1133,7 +1152,7 @@ private struct NoteView: View {
                 model.attachment(notes: group ? clip.notes.filter { model.selectedNotes.contains($0) } : [note], clip: clip)
             }
             Divider()
-            Text("Drag: move · Option drag: copy · Command (or Control) drag up/down: velocity · Command during a move: the other grid · 0: deactivate").font(.caption)
+            Text("Drag: move · Option drag: copy · Command drag: the other grid · Control drag up/down: velocity · 0: deactivate").font(.caption)
         }
     }
 
@@ -1141,7 +1160,7 @@ private struct NoteView: View {
     /// off), inside the clip; the pitch on its row.
     private func landing(_ translation: CGSize) -> (tick: Int64, pitch: Int) {
         let raw = note.tick.rawValue + ticks(translation.width)
-        let tick = min(max(0, snap(raw)), max(0, clip.length.rawValue - grid))
+        let tick = min(max(0, snap(raw)), max(0, clip.editSpan.rawValue - grid))
         let pitch = min(max(lowPitch, Int(note.pitch) - Int((translation.height / rowHeight).rounded())), highPitch)
         return (tick, pitch)
     }
@@ -1153,8 +1172,8 @@ private struct NoteView: View {
         let notes = clip.notes.map { n -> MIDINote in
             guard model.selectedNotes.contains(n) else { return n }
             var m = n
-            m.tick = Tick(min(max(0, n.tick.rawValue + dt), max(0, clip.length.rawValue - 1)))
-            m.length = Tick(max(1, min(n.length.rawValue, clip.length.rawValue - m.tick.rawValue)))
+            m.tick = Tick(min(max(0, n.tick.rawValue + dt), max(0, clip.editSpan.rawValue - 1)))
+            m.length = Tick(max(1, min(n.length.rawValue, clip.editSpan.rawValue - m.tick.rawValue)))
             m.pitch = UInt8(min(max(lowPitch, Int(n.pitch) + dp), highPitch))
             moved.insert(m)
             return m
@@ -1170,8 +1189,8 @@ private struct NoteView: View {
         var copies: [MIDINote] = []
         for n in sources {
             var m = n
-            m.tick = Tick(min(max(0, n.tick.rawValue + dt), max(0, clip.length.rawValue - 1)))
-            m.length = Tick(max(1, min(n.length.rawValue, clip.length.rawValue - m.tick.rawValue)))
+            m.tick = Tick(min(max(0, n.tick.rawValue + dt), max(0, clip.editSpan.rawValue - 1)))
+            m.length = Tick(max(1, min(n.length.rawValue, clip.editSpan.rawValue - m.tick.rawValue)))
             m.pitch = UInt8(min(max(lowPitch, Int(n.pitch) + dp), highPitch))
             if !clip.notes.contains(m) { copies.append(m) }
         }
@@ -1209,7 +1228,7 @@ private struct NoteView: View {
     /// never past the start of the next note on this pitch. Notes do not overlap.
     private func newLength(_ points: CGFloat) -> Int64 {
         let end = snap(note.tick.rawValue + note.length.rawValue + ticks(points))
-        var limit = clip.length.rawValue
+        var limit = clip.editSpan.rawValue
         if let next = laneMates.map(\.tick.rawValue).filter({ $0 > note.tick.rawValue }).min() { limit = min(limit, next) }
         return min(max(minLength, end - note.tick.rawValue), max(minLength, limit - note.tick.rawValue))
     }

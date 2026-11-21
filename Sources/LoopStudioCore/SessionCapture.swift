@@ -5,7 +5,11 @@ extension Clip {
     func placed(at start: Tick, length: Tick, loop: Bool) -> Clip {
         switch self {
         case .audio(var c): c.id = ClipID(); c.start = start; c.length = length; c.loop = loop; return .audio(c)
-        case .midi(var c): c.id = ClipID(); c.start = start; c.length = length; c.loop = loop; return .midi(c)
+        case .midi(var c):
+            // A looping MIDI clip keeps its cycle, so the arrangement clip plays what the slot played and an
+            // edge drag extends the loop.
+            if loop { c.loopLength = c.cycle }
+            c.id = ClipID(); c.start = start; c.length = length; c.loop = loop; return .midi(c)
         case .dummy(var c): c.id = ClipID(); c.start = start; c.length = length; return .dummy(c)
         }
     }
@@ -45,7 +49,8 @@ extension Project {
             let end = min(e.endTick, now)
             guard end > e.startTick, slot.clip.length > 0 else { continue }
             firstStart[e.track] = min(firstStart[e.track] ?? e.startTick, e.startTick)
-            let pass = slot.clip.length
+            // One pass: a looped MIDI clip repeats its cycle (`loopLength`), anything else its length.
+            let pass: Tick = if case .midi(let m) = slot.clip, m.loop { m.cycle } else { slot.clip.length }
             var at = e.startTick
             while at < end {
                 var clip = slot.clip.placed(at: at, length: min(pass, end - at), loop: slot.clip.loops)

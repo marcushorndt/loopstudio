@@ -56,6 +56,7 @@ from the seed:
 | progression, chords | from the seed, 2 chords | Scale degrees 1 to 7, two to four chords. |
 | breathsPerChord | 4 | How long each chord holds. |
 | sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
+| signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 5 LU under the mix: clear, not loud. |
 | introBreaths, outroBreaths | 4, 6 | The fades. |
 | airBlock | 16 | The high layer comes and goes in blocks of this many breaths; 0 leaves it out. |
 
@@ -64,10 +65,15 @@ For a series, keep the fields and change only the seed.
 
 ### 2. Compose
 
-Call `compose_meditation` with an absolute `path` ending in `.loopstudio` and the recipe fields. The tool
+Keep one folder per piece. Call `compose_meditation` with an absolute `path` to the folder that holds the
+pieces (for example the person's music folder) and the recipe fields. The tool writes
+`<folder>/<name>/<name>.loopstudio`; the renders go beside it later, into `<folder>/<name>/renders`. A
+`path` that ends in `.loopstudio` writes exactly there. The tool
 writes the project and `meditation.json` (the full recipe with every choice) and opens the project. In live
 mode the app shows it. The answer names the key, the mode, the chords, the sign and the minutes per tempo.
-Tell the person these facts. From a terminal, `loopstudio compose <path> --seed N` does the same.
+Tell the person these facts. From a terminal, `loopstudio compose <folder> --seed N` does the same.
+In the app, the person adds the folder of pieces once under Projects > Places > Add Folder. The
+pieces then show there as a group that opens and closes.
 
 The project has these tracks:
 
@@ -88,7 +94,7 @@ Do not judge only by ear in a hurry. Check the facts first:
    beatsPerBreath × 960 ticks) with `tailSeconds` 10: no clipping, no warnings, a loudness range under 5 LU,
    a steady loudness curve after the intro.
 3. Then the person listens in the app. Ask for one change at a time: the sign louder or softer
-   (`param_set` on the Breath track's bell `volume`, or the track volume), a darker pad (`cutoff`), less high
+   (compose again with `signLevel`, or `param_set` on the Breath track's bell `volume`), a darker pad (`cutoff`), less high
    layer (the Air track volume).
 
 To change the musical choices (key, chords, sign), compose again with `overwrite: true`. A composed project
@@ -96,12 +102,12 @@ is replaced only when it holds `meditation.json`. Hand edits in that project are
 
 ### 4. Render every tempo
 
-Call `render_variants` with an absolute `folder`. It takes the tempi from `meditation.json`, renders the
+Call `render_variants` without `folder`: the files go to `renders` beside the project. It takes the tempi from `meditation.json`, renders the
 piece once per tempo, normalizes each file to the target loudness (default -16 LUFS, true peak at most
 -1 dBTP), writes `<name>-<bpm>_bpm.mp3` (the yogasphere app reads the BPM from this suffix), and writes
 `<name>.manifest.json` with the recipe and, per file, the length, the loudness, the true peak and a checksum.
 Give `tailSeconds` (about one and a half breaths at the slowest tempo, for example 12) so the last bell and
-the reverb ring out. From a terminal: `loopstudio render-variants <project> --out <folder>`.
+the reverb ring out. From a terminal: `loopstudio render-variants <project>` (`--out <folder>` for another folder).
 
 Read the manifest before you report: every file must exist, be within 0.5 LU of the target, and have its true
 peak at or below the ceiling. The 40 BPM file is 55/40 times as long as the 55 BPM file.

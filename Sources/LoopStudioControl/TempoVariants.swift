@@ -9,6 +9,12 @@ import LoopStudioProject
 /// manifest beside them. Every version has the same beats; only the tempo map changes (MIDI and synths
 /// follow it, so no time-stretch). The MCP tool `render_variants` and the CLI `render-variants` both call this.
 public enum TempoVariants {
+    /// Where the renders go when no folder is given: `renders` beside the project, so a piece keeps its project
+    /// and its files in one folder.
+    public static func defaultFolder(for package: URL) -> URL {
+        package.standardizedFileURL.deletingLastPathComponent().appendingPathComponent("renders")
+    }
+
     public static let defaultTempi: [Double] = [40, 45, 50, 55]
     /// The composer's recipe in the project folder. Its `tempi` array is the default list of tempi; the
     /// whole object goes into the manifest as `recipe`.

@@ -19,6 +19,7 @@ struct LoopStudioApp: App {
     var body: some Scene {
         WindowGroup("LoopStudio") {
             RootView()
+                .modifier(ProjectRenameSheet())
                 .environment(model)
                 .environment(assistant)
                 .id(model.themeName)
@@ -33,6 +34,7 @@ struct LoopStudioApp: App {
                 AppAction.newDemo.button(model)
                 AppAction.save.button(model)
                 AppAction.saveAs.button(model)
+                AppAction.renameProject.button(model)
                 Divider()
                 AppAction.exportAudio.button(model)
             }

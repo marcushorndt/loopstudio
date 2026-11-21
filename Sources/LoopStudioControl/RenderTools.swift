@@ -18,7 +18,7 @@ public extension StandardTools {
             MP3 needs the lame encoder (brew install lame); mp3: false writes 24-bit WAV files only. A long piece takes minutes.
             """,
             inputSchema: Schema.object([
-                "folder": Schema.string("Absolute output folder. Made when it is missing."),
+                "folder": Schema.string("Absolute output folder, made when it is missing. Default: a folder renders beside the project."),
                 "name": Schema.string("Base file name. Default: the project name. Made safe: lowercase letters, digits, underscore."),
                 "tempi": .object(["type": .string("array"), "items": .object(["type": .string("number")]),
                                   "description": .string("Tempi in BPM (20 to 999). Default: tempi from meditation.json, else [40, 45, 50, 55].")]),
@@ -31,12 +31,13 @@ public extension StandardTools {
                 "wav": bool("Also keep a 24-bit WAV per tempo beside the MP3. Default false."),
                 "artist": Schema.string("Artist for the ID3 tag. Default: \"artist\" from meditation.json, else none."),
                 "overwrite": bool("Replace existing files. Default false: an existing file stops the export before it renders."),
-            ], required: ["folder"]),
+            ], required: []),
             annotations: ToolAnnotations(destructive: true)
         ) { args in
             guard let package = await session.packageURL else { throw ToolFailure("no project is open") }
             let project = try await session.project()
-            var options = TempoVariants.Options(folder: try fileURL(try args.string("folder")))
+            let folder = try args.optionalString("folder").map { try fileURL($0) } ?? TempoVariants.defaultFolder(for: package)
+            var options = TempoVariants.Options(folder: folder)
             options.name = args.optionalString("name")
             if let raw = args.raw["tempi"], raw != .null {
                 guard let list = raw.arrayValue, list.allSatisfy({ $0.doubleValue != nil }) else {

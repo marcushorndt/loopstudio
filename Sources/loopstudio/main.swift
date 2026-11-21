@@ -12,16 +12,16 @@ func usage() -> Never {
       loopstudio play <file> --source-bpm N [--bpm N] [--seconds N]
       loopstudio tempo <file>... [--loop] [--render BPM]   the tempo, the transients, and (with --render) the time per warp mode
       loopstudio info <project.loopstudio>
-      loopstudio compose <new.loopstudio> [--recipe recipe.json] [--seed N] [--name x] [--key D] [--mode dorian]
-                 [--sign bowl|gong|chime|tine] [--every 1|2] [--breaths 188] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
+      loopstudio compose <new.loopstudio | folder of pieces> [--recipe recipe.json] [--seed N] [--name x] [--key D] [--mode dorian]
+                 [--sign bowl|gong|chime|tine] [--every 1|2] [--sign-level dB] [--breaths 188] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
                  a meditation piece for breath practice; the recipe goes to <project>/meditation.json
       loopstudio units
       loopstudio devices
       loopstudio midi
       loopstudio mcp [--project <project.loopstudio>] [--files | --live]
-      loopstudio render-variants <project.loopstudio> --out <folder> [--tempi 40,45,50,55] [--name x] [--lufs -16 | --no-normalize]
+      loopstudio render-variants <project.loopstudio> [--out <folder>] [--tempi 40,45,50,55] [--name x] [--lufs -16 | --no-normalize]
                  [--ceiling -1] [--quality 1] [--wav | --wav-only] [--tail 8] [--artist x] [--overwrite]
-                                                   one MP3 per tempo, normalized, and <name>.manifest.json (MP3 needs lame)
+                                                   one MP3 per tempo, normalized, and <name>.manifest.json (MP3 needs lame); default folder: renders beside the project
       loopstudio assistant-check [--model <id>] [<question>]   key from OPENAI_API_KEY or ANTHROPIC_API_KEY
     """)
     exit(2)
@@ -166,12 +166,14 @@ case "compose":
     if let v = text("--mode") { fields["mode"] = v }
     if let v = text("--sign") { fields["sign"] = v }
     if let v = text("--every"), let n = Int(v) { fields["signEvery"] = n }
+    if let v = text("--sign-level"), let n = Double(v) { fields["signLevel"] = n }
     if let v = text("--breaths"), let n = Int(v) { fields["breaths"] = n }
     if let v = text("--chords"), let n = Int(v) { fields["chords"] = n }
     if let v = text("--tempi") { fields["tempi"] = v.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) } }
     do {
-        let url = URL(fileURLWithPath: args[1]).standardizedFileURL
         let recipe = try MeditationWriter.recipe(from: fields)
+        // A folder (not .loopstudio) holds the pieces: <folder>/<name>/<name>.loopstudio.
+        let url = MeditationWriter.target(for: URL(fileURLWithPath: (args[1] as NSString).expandingTildeInPath), name: recipe.name)
         let written = try MeditationWriter.write(recipe, to: url, overwrite: args.contains("--overwrite"))
         print(MeditationWriter.summary(written.recipe, path: url).prettyString)
     } catch {
@@ -179,13 +181,15 @@ case "compose":
     }
 case "render-variants":
     // The same export as the MCP tool render_variants; only the arguments differ.
-    guard args.count > 1, !args[1].hasPrefix("--"), let i = args.firstIndex(of: "--out"), i + 1 < args.count else { usage() }
+    guard args.count > 1, !args[1].hasPrefix("--") else { usage() }
     func text(_ name: String) -> String? {
         guard let k = args.firstIndex(of: name), k + 1 < args.count else { return nil }
         return args[k + 1]
     }
     let packageURL = URL(fileURLWithPath: (args[1] as NSString).expandingTildeInPath).standardizedFileURL
-    let folder = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+    // Without --out the files go to renders beside the project.
+    let folder = text("--out").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)) }
+        ?? TempoVariants.defaultFolder(for: packageURL)
     var options = TempoVariants.Options(folder: folder.standardizedFileURL)
     options.name = text("--name")
     if let list = text("--tempi") {

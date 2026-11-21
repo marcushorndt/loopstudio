@@ -4,7 +4,7 @@ import SwiftUI
 /// Every command a key can start. The menu bar, the right-click menus, the key monitor and the
 /// shortcut sheet all read this one table, so they cannot disagree.
 enum AppAction: String, CaseIterable, Identifiable {
-    case newProject, newDemo, save, saveAs, exportAudio
+    case newProject, newDemo, save, saveAs, renameProject, exportAudio
     case undo, redo, cut, copy, paste, duplicate, deleteSelection, deleteTime, splitAtPlayhead, deactivateClip, drawMode
     case record, toggleMetronome, play, pause, stopRewind, stopAllClips, loopSelection, loopToggle, backToArrangement, captureSession
     case insertAudioTrack, insertMIDITrack, insertReturnTrack, insertGroupTrack, groupTracks, ungroup, renameTrack, duplicateTrack
@@ -21,7 +21,7 @@ enum AppAction: String, CaseIterable, Identifiable {
 
     var category: Category {
         switch self {
-        case .newProject, .newDemo, .save, .saveAs, .exportAudio: .file
+        case .newProject, .newDemo, .save, .saveAs, .renameProject, .exportAudio: .file
         case .undo, .redo, .cut, .copy, .paste, .duplicate, .deleteSelection, .deleteTime, .splitAtPlayhead, .deactivateClip, .drawMode: .edit
         case .record, .toggleMetronome, .play, .pause, .stopRewind, .stopAllClips, .loopSelection, .loopToggle, .backToArrangement, .captureSession: .transport
         case .insertAudioTrack, .insertMIDITrack, .insertReturnTrack, .insertGroupTrack, .groupTracks, .ungroup, .renameTrack, .duplicateTrack: .track
@@ -40,6 +40,7 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .newDemo: "New Demo Project"
         case .save: "Save"
         case .saveAs: "Save As…"
+        case .renameProject: "Rename Project…"
         case .exportAudio: "Export Audio…"
         case .undo: "Undo"
         case .redo: "Redo"

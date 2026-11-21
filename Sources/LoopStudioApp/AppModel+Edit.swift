@@ -55,6 +55,7 @@ extension AppModel {
         case .newDemo: newDemoProject()
         case .save: save()
         case .saveAs: saveAs()
+        case .renameProject: projectToRename = packageURL
         case .exportAudio: exportAudio()
         case .undo: undo()
         case .redo: redo()

@@ -16,6 +16,8 @@ struct RootView: View {
                 .background(Theme.panel)
                 .scrollContentBackground(.hidden)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 440)
+                // The system toggle sits in a glass capsule; a plain button of our own takes its place.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             VStack(spacing: 0) {
                 // A bar wider than the window must not widen the whole column: it is cut at the edge instead.
@@ -50,9 +52,28 @@ struct RootView: View {
             .background(Theme.background)
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { columnHeight = $0 }
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("\(model.project.name)\(model.dirty ? " •" : "")").font(.headline)
+                // Plain, without the glass capsule, and with room around it.
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        withAnimation { columns = columns == .detailOnly ? .all : .detailOnly }
+                    } label: {
+                        Image(systemName: "sidebar.left").font(.system(size: 14, weight: .regular))
+                            .foregroundStyle(Theme.dim)
+                            .padding(.horizontal, 6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(columns == .detailOnly ? "Show the sidebar" : "Hide the sidebar")
                 }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarItem(placement: .principal) {
+                    Text("\(model.project.name)\(model.dirty ? " •" : "")")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 24)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
         .navigationTitle("")

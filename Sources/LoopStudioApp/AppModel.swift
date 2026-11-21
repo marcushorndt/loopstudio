@@ -275,6 +275,8 @@ final class AppModel {
     var shortcutsOpen = false
     /// Set to ask the session view to start renaming this track.
     var renameRequest: TrackID?
+    /// A project the rename sheet asks a new name for (File > Rename Project…, or the Projects tab).
+    var projectToRename: URL?
     /// The automation editor that has marked points: Delete removes them. Set by the editor while it has a
     /// marking, cleared when the marking goes.
     var automationMarking: AutomationMarking?
@@ -422,6 +424,10 @@ final class AppModel {
     private(set) var canRedo = false
     private(set) var previewing: URL?
     var audioFolders: [URL] = []
+    /// Folders the Projects tab shows as groups, with the projects in them and in their subfolders.
+    var projectFolders: [URL] = []
+    /// The groups of the Projects tab that are open, by path. Kept between sessions.
+    var expandedProjectFolders: Set<String> = []
     /// The device presets on disk, read once at launch and after every save, import or delete.
     var presets: [PresetEntry] = []
     /// The DX7 banks in the library folder, read once when a DX7 panel first asks for them.
@@ -645,6 +651,8 @@ final class AppModel {
         watchDevices()
         watchHorizon()
         audioFolders = (UserDefaults.standard.stringArray(forKey: "audioFolders") ?? []).map { URL(fileURLWithPath: $0) }
+        projectFolders = (UserDefaults.standard.stringArray(forKey: "projectFolders") ?? []).map { URL(fileURLWithPath: $0) }
+        expandedProjectFolders = Set(UserDefaults.standard.stringArray(forKey: "projectFoldersExpanded") ?? [])
         reloadPresets()
 
         // Never overwrite a project at startup: open the last one, else the existing demo, else make a new demo.
@@ -2736,6 +2744,55 @@ final class AppModel {
         }
     }
 
+    /// Gives a project a new name: its package and its name inside. A folder of the same name around it (one folder
+    /// per piece, with the renders beside the project) takes the new name too. The open project saves first and stays
+    /// open under the new name. Returns false, with the reason in the status line, when the name cannot be used.
+    @discardableResult
+    func renameProject(_ url: URL, to rawName: String) -> Bool {
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains("/"), !name.contains(":"), !name.hasPrefix(".") else {
+            status = "A project name cannot be empty, start with a dot, or hold / or :"; return false
+        }
+        let old = url.standardizedFileURL
+        let oldName = old.deletingPathExtension().lastPathComponent
+        guard name != oldName else { return true }
+        let isOpen = old == packageURL.standardizedFileURL
+        if isOpen {
+            if recording { finishRecording(now: true) }
+            if dirty, !save() { status += " The project keeps its name."; return false }
+            saveTask?.cancel()
+        }
+        let fm = FileManager.default
+        var parent = old.deletingLastPathComponent()
+        // One folder per piece: the folder goes with the project when it has the project's name.
+        let folderToo = parent.lastPathComponent == oldName
+        if folderToo {
+            let newParent = parent.deletingLastPathComponent().appendingPathComponent(name)
+            guard !fm.fileExists(atPath: newParent.path) else { status = "\(name) exists already in \(newParent.deletingLastPathComponent().lastPathComponent)"; return false }
+            do { try fm.moveItem(at: parent, to: newParent) } catch { status = "Cannot rename the folder: \(error.localizedDescription)"; return false }
+            parent = newParent
+        }
+        let from = parent.appendingPathComponent(old.lastPathComponent)
+        let to = parent.appendingPathComponent(name + ".loopstudio")
+        guard !fm.fileExists(atPath: to.path) else { status = "\(to.lastPathComponent) exists already"; return false }
+        do { try fm.moveItem(at: from, to: to) } catch { status = "Cannot rename the project: \(error.localizedDescription)"; return false }
+        if isOpen {
+            packageURL = to
+            journal = try? Journal(url: to.appendingPathComponent("journal.jsonl"), durable: false)
+            project.name = name
+            dirty = true
+            save()
+            UserDefaults.standard.set(to.path, forKey: "lastProject")
+        } else if var loaded = try? ProjectPackage.read(from: to).project {
+            loaded.name = name
+            try? ProjectPackage.write(loaded, to: to)
+        }
+        // An open group keeps its state under the new folder name.
+        if folderToo, expandedProjectFolders.contains(url.deletingLastPathComponent().path) { setProjectFolder(parent, expanded: true) }
+        status = "Renamed to \(name)"
+        return true
+    }
+
     /// Saves a copy of the project, with its samples, under a new name, and goes on in the copy.
     func saveAs() {
         let panel = NSSavePanel()
@@ -2887,6 +2944,23 @@ final class AppModel {
     func removeAudioFolder(_ url: URL) {
         audioFolders.removeAll { $0 == url }
         UserDefaults.standard.set(audioFolders.map(\.path), forKey: "audioFolders")
+    }
+
+    func addProjectFolder(_ url: URL) {
+        guard !projectFolders.contains(url) else { return }
+        projectFolders.append(url)
+        UserDefaults.standard.set(projectFolders.map(\.path), forKey: "projectFolders")
+        setProjectFolder(url, expanded: true)
+    }
+
+    func removeProjectFolder(_ url: URL) {
+        projectFolders.removeAll { $0 == url }
+        UserDefaults.standard.set(projectFolders.map(\.path), forKey: "projectFolders")
+    }
+
+    func setProjectFolder(_ url: URL, expanded: Bool) {
+        if expanded { expandedProjectFolders.insert(url.path) } else { expandedProjectFolders.remove(url.path) }
+        UserDefaults.standard.set(expandedProjectFolders.sorted(), forKey: "projectFoldersExpanded")
     }
 
     // MARK: Demo

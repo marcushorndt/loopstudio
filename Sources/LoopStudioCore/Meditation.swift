@@ -35,6 +35,8 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var signEvery: Int
     /// The octave of the sign note (MIDI octave: 4 is middle C). Nil: from the sign sound.
     public var signOctave: Int?
+    /// The sign's level in dB against the default, for a louder (+) or softer (-) sign.
+    public var signLevel: Double
     /// Breaths of fade-in and fade-out.
     public var introBreaths: Int
     public var outroBreaths: Int
@@ -43,17 +45,17 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
 
     public init(name: String, seed: UInt64, tempi: [Double] = [40, 45, 50, 55], beatsPerBreath: Int = 6, breaths: Int = 188,
                 key: String? = nil, mode: String? = nil, progression: [Int]? = nil, chords: Int = 2, breathsPerChord: Int = 4,
-                addNinth: Bool? = nil, sign: String? = nil, signEvery: Int = 1, signOctave: Int? = nil,
+                addNinth: Bool? = nil, sign: String? = nil, signEvery: Int = 1, signOctave: Int? = nil, signLevel: Double = 0,
                 introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16) {
         self.name = name; self.seed = seed; self.tempi = tempi; self.beatsPerBreath = beatsPerBreath; self.breaths = breaths
         self.key = key; self.mode = mode; self.progression = progression; self.chords = chords; self.breathsPerChord = breathsPerChord
-        self.addNinth = addNinth; self.sign = sign; self.signEvery = signEvery; self.signOctave = signOctave
+        self.addNinth = addNinth; self.sign = sign; self.signEvery = signEvery; self.signOctave = signOctave; self.signLevel = signLevel
         self.introBreaths = introBreaths; self.outroBreaths = outroBreaths; self.airBlock = airBlock
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, seed, tempi, beatsPerBreath, breaths, key, mode, progression, chords, breathsPerChord, addNinth
-        case sign, signEvery, signOctave, introBreaths, outroBreaths, airBlock
+        case sign, signEvery, signOctave, signLevel, introBreaths, outroBreaths, airBlock
     }
 
     /// Every field but `name` and `seed` may be left out of a JSON recipe.
@@ -73,6 +75,7 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
         sign = try c.decodeIfPresent(String.self, forKey: .sign)
         signEvery = try c.decodeIfPresent(Int.self, forKey: .signEvery) ?? d.signEvery
         signOctave = try c.decodeIfPresent(Int.self, forKey: .signOctave)
+        signLevel = try c.decodeIfPresent(Double.self, forKey: .signLevel) ?? 0
         introBreaths = try c.decodeIfPresent(Int.self, forKey: .introBreaths) ?? d.introBreaths
         outroBreaths = try c.decodeIfPresent(Int.self, forKey: .outroBreaths) ?? d.outroBreaths
         airBlock = try c.decodeIfPresent(Int.self, forKey: .airBlock) ?? d.airBlock
@@ -121,6 +124,7 @@ public enum Meditation {
         guard (1...2).contains(r.signEvery) else { throw Failure("signEvery must be 1 or 2") }
         guard (1...64).contains(r.breathsPerChord) else { throw Failure("breathsPerChord must be 1 to 64") }
         guard (2...4).contains(r.chords) else { throw Failure("chords must be 2 to 4") }
+        guard (-24...12).contains(r.signLevel) else { throw Failure("signLevel must be -24 to 12 dB") }
         r.introBreaths = max(0, min(r.introBreaths, r.breaths / 4))
         r.outroBreaths = max(1, min(r.outroBreaths, r.breaths / 4))
         r.airBlock = max(0, r.airBlock)
@@ -283,7 +287,8 @@ public enum Meditation {
         // Sign: the breath. One soft strike on the first beat of the inhale, every one or two breaths, always the
         // same pitch and nearly the same strength.
         let type = signs.firstIndex(of: r.sign!)!
-        let octave = r.signOctave ?? [4, 3, 5, 5][type]
+        // Above the pad (its notes reach F5), or the pad hides it: a bowl, chime or tine in octave 5, a gong in 4.
+        let octave = r.signOctave ?? [5, 4, 5, 5][type]
         let signPitch = 12 * (octave + 1) + root
         var signNotes: [MIDINote] = []
         var b = 0
@@ -294,10 +299,10 @@ public enum Meditation {
         let ring = min(30, max(3, breathSec * Double(r.signEvery) * 1.3))
         let bell = slot("bell", [
             "type": Double(type), "tone": [0.45, 0.35, 0.4, 0.3][type], "decay": ring, "damping": 0.55,
-            "strike": [0.25, 0.2, 0.3, 0.15][type], "beat": [0.45, 0.3, 0.15, 0.05][type], "velocity": 0.4, "spread": 0.35, "volume": -6,
+            "strike": [0.4, 0.35, 0.4, 0.3][type], "beat": [0.45, 0.3, 0.15, 0.05][type], "velocity": 0.4, "spread": 0.35, "volume": -6,
         ])
-        let signTrack = Track(id: TrackID(uuid()), name: "Breath", kind: .midi, colorIndex: 2, volumeDb: -5,
-                              clips: [clip("Sign", signNotes)], devices: [bell], sends: [Send(target: spaceID, levelDb: -9)])
+        let signTrack = Track(id: TrackID(uuid()), name: "Breath", kind: .midi, colorIndex: 2, volumeDb: -4 + r.signLevel,
+                              clips: [clip("Sign", signNotes)], devices: [bell], sends: [Send(target: spaceID, levelDb: -11)])
 
         // The fade-in: the tracks rise over the intro (the sign is there from the first breath, as the clock).
         let intro = Int64(r.introBreaths) * breath

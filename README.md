@@ -176,6 +176,12 @@ A project is a package folder `Name.loopstudio`: `project.json`, one JSON file p
 diffs stay small. A save is atomic as a whole, and a crash is recovered from the journal on the
 next open. `relative.loopstudio` in this repository is the sample project the control tests use.
 
+The Projects tab lists the projects in the Documents folder. Under Places, Add Folder adds any folder (a
+cloud folder too): it shows as a group that opens and closes, with a subgroup for each subfolder that holds
+projects. A subfolder with just one project (one folder per piece, its renders beside it) shows as that
+project. File > Rename Project… (or Rename… in a project's right-click menu) renames the package, and a
+folder of the same name around it.
+
 ## Repository layout
 
 | Path | Contains |

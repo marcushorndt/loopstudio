@@ -22,6 +22,14 @@ public enum MeditationWriter {
         catch { throw ToolFailure("the recipe does not read: \(error)") }
     }
 
+    /// Where the project goes. A path that ends in .loopstudio is the project itself. Any other path is a folder of
+    /// pieces: the project goes to `<folder>/<name>/<name>.loopstudio`, one folder per piece, so its renders can stay
+    /// beside it.
+    public static func target(for url: URL, name: String) -> URL {
+        if url.pathExtension == "loopstudio" { return url.standardizedFileURL }
+        return url.appendingPathComponent(name, isDirectory: true).appendingPathComponent(name + ".loopstudio").standardizedFileURL
+    }
+
     /// Composes the recipe and writes the project to `url`. A folder there is replaced only with `overwrite`, and only
     /// when it is a composed piece (it holds a recipe).
     @discardableResult
@@ -66,6 +74,7 @@ public enum MeditationWriter {
             "breathsPerChord": .number(Double(r.breathsPerChord)),
             "sign": .string(r.sign ?? ""),
             "signEvery": .number(Double(r.signEvery)),
+            "signLevel": .number(r.signLevel),
             "beatsPerBreath": .number(Double(r.beatsPerBreath)),
             "breaths": .number(Double(r.breaths)),
             "tempi": .array(r.tempi.map { .number($0) }),
@@ -94,7 +103,7 @@ public extension StandardTools {
                 yyyymmdd), so the same recipe makes the same piece. render_variants renders it in every tempo of `tempi`.
                 """,
                 inputSchema: Schema.object([
-                    "path": Schema.string("Absolute path of the new project; must end in .loopstudio."),
+                    "path": Schema.string("Absolute path: the new project (ends in .loopstudio), or a folder of pieces; then the project goes to <folder>/<name>/<name>.loopstudio, and render_variants puts its renders beside it."),
                     "name": Schema.string("The piece's name. Default: meditation-<seed>."),
                     "seed": int("Seed for every open choice. Default: today as yyyymmdd."),
                     "tempi": .object(["type": .string("array"), "items": .object(["type": .string("number")]),
@@ -111,6 +120,7 @@ public extension StandardTools {
                     "sign": Schema.string("The breath sign: bowl, gong, chime or tine. Default: from the seed."),
                     "signEvery": int("A sign every 1 or 2 breaths. Default 1."),
                     "signOctave": int("MIDI octave of the sign note (4 holds middle C). Default: from the sign."),
+                    "signLevel": Schema.number("The sign louder (+) or softer (-) in dB, -24 to 12. Default 0."),
                     "introBreaths": int("Breaths of fade-in. Default 4."),
                     "outroBreaths": int("Breaths of fade-out. Default 6."),
                     "airBlock": int("The high layer comes and goes in blocks of this many breaths; 0 leaves it out. Default 16."),
@@ -119,13 +129,14 @@ public extension StandardTools {
                 ], required: ["path"]),
                 annotations: ToolAnnotations(destructive: true)
             ) { args in
-                let url = try fileURL(try args.string("path"))
+                let given = try fileURL(try args.string("path"))
                 guard case .object(let object) = args.raw else { throw ToolFailure("arguments must be an object") }
                 var fields: [String: Any] = [:]
                 for (k, v) in object where !["path", "overwrite", "open"].contains(k) {
                     if let any = v.foundationValue { fields[k] = any }
                 }
                 let recipe = try MeditationWriter.recipe(from: fields)
+                let url = MeditationWriter.target(for: given, name: recipe.name)
                 let written = try MeditationWriter.write(recipe, to: url, overwrite: args.raw["overwrite"]?.boolValue == true)
                 if args.raw["open"]?.boolValue != false { try await session.open(at: url) }
                 return MeditationWriter.summary(written.recipe, path: url)

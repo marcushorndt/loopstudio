@@ -108,7 +108,7 @@ plays it at 40, 45, 50 or 55 BPM.
 
 1. Write the piece with MIDI and built-in instruments. Every version has the same beats: only the tempo
    changes. An audio clip follows the tempo only with warp on.
-2. Call `render_variants` with an absolute `folder`. Optional: `tempi` (default: the `tempi` array of
+2. Call `render_variants`. Optional: `folder` (absolute; default: `renders` beside the project), `tempi` (default: the `tempi` array of
    `meditation.json` in the project folder, else 40, 45, 50, 55), `name` (default: the project name, made
    lowercase with underscores), `tailSeconds` for the reverb after the last note, `targetLUFS` (default
    -16), `ceilingDb` (default -1 dBTP), `mp3Quality` (lame -V, default 1), `wav: true` to keep a WAV
@@ -123,7 +123,7 @@ plays it at 40, 45, 50 or 55 BPM.
 6. MP3 needs the lame encoder. When the tool says "brew install lame", tell the person. `mp3: false`
    writes WAV files only.
 
-The CLI does the same: `loopstudio render-variants <project.loopstudio> --out <folder>`.
+The CLI does the same: `loopstudio render-variants <project.loopstudio> [--out <folder>]`.
 
 ## 8. Finish
 

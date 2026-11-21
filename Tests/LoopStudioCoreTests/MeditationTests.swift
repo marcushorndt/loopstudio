@@ -199,8 +199,14 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
         c.controls = [MIDIControlEvent(tick: 0, status: 0xB0, data1: 32, data2: 2), MIDIControlEvent(tick: 1, status: 0xC0, data1: 5, data2: 0)]
         p.tracks[1].clips[0] = .midi(c)
     }
+    // A plugin drone starts one beat after its program change.
+    if case .midi(var c) = p.tracks[0].clips[0] {
+        c.controls = [MIDIControlEvent(tick: 1, status: 0xC0, data1: 5, data2: 0)]
+        c.notes = c.notes.map { var n = $0; n.tick = Tick(960); n.length = Tick(n.length.rawValue - 960); return n }
+        p.tracks[0].clips[0] = .midi(c)
+    }
     let tripled = SeamlessLoop.repeated(p, every: length, times: 3)
-    #expect(midi(tripled, "Drone")!.notes.allSatisfy { $0.length.rawValue == 3 * length })
+    #expect(midi(tripled, "Drone")!.notes.allSatisfy { $0.tick == Tick(960) && $0.length.rawValue == 3 * length - 960 })
     // A tone that the last chord and the first share holds across the seam too.
     let padCount = midi(p, "Pad")!.notes.count
     #expect((3 * padCount - 8...3 * padCount).contains(midi(tripled, "Pad")!.notes.count))

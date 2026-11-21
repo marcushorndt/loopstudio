@@ -7,7 +7,8 @@ public enum SeamlessLoop {
     /// The arrangement repeated `times` times, one copy every `length` ticks, for a render only.
     /// - The MIDI clips of a track become one clip; a note that ends on a seam where the same pitch starts again holds
     ///   on (the drone does not strike again). Looped MIDI clips and audio clips are copied as they are.
-    /// - Program changes and bank selects stay only in the first copy, so a synth does not load its preset again.
+    /// - Program changes and bank selects stay only in the first copy, so a synth does not load its preset again;
+    ///   the notes such a clip starts in its first beat start on the seam in the later copies.
     /// - Automation lanes repeat; a point on a seam that the copy before already has is left out.
     public static func repeated(_ project: Project, every length: Int64, times: Int) -> Project {
         guard length > 0, times > 1 else { return project }
@@ -38,11 +39,18 @@ public enum SeamlessLoop {
                 switch clip {
                 case .midi(let c) where !c.loop:
                     if first == nil { first = c }
+                    // A clip that loads a preset starts its notes a little late, so the synth has loaded; in the
+                    // copies after the first the preset is there already, so those notes start on the seam.
+                    let late = c.controls.contains(where: isPresetChange)
                     for k in 0..<times {
                         let shift = c.start.rawValue + Int64(k) * length
                         for n in c.notes where n.tick.rawValue < c.length.rawValue {
                             var n = n
                             n.length = Tick(min(n.length.rawValue, c.length.rawValue - n.tick.rawValue))
+                            if k > 0, late, n.tick.rawValue > 0, n.tick.rawValue <= Tick.perQuarter {
+                                n.length = Tick(n.length.rawValue + n.tick.rawValue)
+                                n.tick = 0
+                            }
                             n.tick = Tick(n.tick.rawValue + shift)
                             notes.append(n)
                         }

@@ -9,6 +9,8 @@ private let rulerHeight: CGFloat = 28
 struct ArrangementView: View {
     @Environment(AppModel.self) private var model
     @State private var marquee: CGRect?
+    /// The marquee's start, snapped once with the Command key as it was at the press.
+    @State private var marqueeStart: Tick?
     @State private var tracksScroll = ScrollPosition(x: 0)
     @State private var pinnedScroll = ScrollPosition(x: 0)
     @State private var tracksX: CGFloat = 0
@@ -116,17 +118,21 @@ struct ArrangementView: View {
                         .frame(width: width, alignment: .topLeading)
                         .gesture(DragGesture(minimumDistance: 5)
                             .onChanged { g in
+                                if marqueeStart == nil { marqueeStart = model.snapPointer(xTick(g.startLocation.x, model)) }
                                 marquee = CGRect(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y),
                                                  width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))
                             }
                             .onEnded { g in
-                                defer { marquee = nil }
+                                defer { marquee = nil; marqueeStart = nil }
                                 guard let m = marquee, !tracks.isEmpty else { return }
                                 let first = model.rowIndex(atY: max(0, m.minY))
                                 let last = model.rowIndex(atY: max(0, m.maxY))
                                 guard first <= last else { return }
                                 let ids = Set(tracks[first...last].map(\.id))
-                                let a = model.snapPointer(xTick(m.minX, model)), b = model.snapPointer(xTick(m.maxX, model))
+                                // Command counts at the press for the start and at the release for the end.
+                                let start = marqueeStart ?? model.snapPointer(xTick(g.startLocation.x, model))
+                                let end = model.snapPointer(xTick(g.location.x, model))
+                                let a = min(start, end), b = max(start, end)
                                 model.selectRange(from: a, to: b > a ? b : a + Tick(Tick.perQuarter), tracks: ids)
                             })
                         // A pinch zooms in time; the bar under the fingers stays under them.
@@ -552,6 +558,8 @@ private struct ArrangementClip: View {
     @State private var resizeEnd: Tick?
     /// A drag in the body marks a range; a plain click there places the playhead instead.
     @State private var marking = false
+    /// The range start, snapped once with the Command key as it was at the press.
+    @State private var markStart: Tick?
 
     /// The earliest start of the left edge: the first sample of an audio file, else the timeline start, and
     /// never over the end of the clip before it. A looping audio clip goes round its file, so it can start anywhere.
@@ -676,24 +684,24 @@ private struct ArrangementClip: View {
             Rectangle().fill(.clear).frame(height: max(0, model.laneHeight(track) - 6 - Self.headerHeight)).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { g in
-                        guard abs(g.translation.width) > 3 else { return }
-                        let alt = NSEvent.modifierFlags.contains(.command)
+                        // Command counts at the press for the start, and at each moment for the end.
+                        if markStart == nil { markStart = model.snapPointer(bodyTick(g.startLocation.x)) }
+                        guard abs(g.translation.width) > 3, let start = markStart else { return }
                         marking = true
-                        model.selectRange(from: model.snap(bodyTick(g.startLocation.x), alt: alt),
-                                          to: model.snap(bodyTick(g.location.x), alt: alt), tracks: [track.id])
+                        model.selectRange(from: start, to: model.snapPointer(bodyTick(g.location.x)), tracks: [track.id])
                     }
                     .onEnded { g in
                         let alt = NSEvent.modifierFlags.contains(.command)
-                        if marking {
-                            model.selectRange(from: model.snap(bodyTick(g.startLocation.x), alt: alt),
-                                              to: model.snap(bodyTick(g.location.x), alt: alt), tracks: [track.id])
+                        defer { markStart = nil }
+                        if marking, let start = markStart {
+                            model.selectRange(from: start, to: model.snap(bodyTick(g.location.x), alt: alt), tracks: [track.id])
                         } else {
                             model.selectedTrack = track.id
                             model.seekFromClick(to: model.snap(bodyTick(g.location.x), alt: alt))
                         }
                         marking = false
                     })
-                .hint("Body: click to place the playhead (while playing, the insert marker: Space or Stop goes there), drag to mark a range. ⌘E splits the clip at its ends, Delete takes it out and leaves a gap, ⇧⌘Delete takes the time out of the arrangement. Command skips the grid.")
+                .hint("Body: click to place the playhead (while playing, the insert marker: Space or Stop goes there), drag to mark a range (Command at the press frees the start, Command at the release frees the end). ⌘E splits the clip at its ends, Delete takes it out and leaves a gap, ⇧⌘Delete takes the time out of the arrangement. Command skips the grid.")
         }
         // A clip narrower than its two grips has no body to grab: the grips go, the clip can still be moved.
         .overlay(alignment: .leading) {

@@ -30,6 +30,22 @@ cat > "$stage/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>LoopStudio records audio from your sound card input.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Ableton Link shares the tempo and the beat grid with other apps on your network.</string>
+<!-- A project is a package: Finder shows one file, and a double-click opens it here. -->
+<key>UTExportedTypeDeclarations</key><array><dict>
+  <key>UTTypeIdentifier</key><string>app.loopstudio.project</string>
+  <key>UTTypeDescription</key><string>LoopStudio Project</string>
+  <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+  <key>UTTypeIconFile</key><string>AppIcon</string>
+  <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>loopstudio</string></array></dict>
+</dict></array>
+<key>CFBundleDocumentTypes</key><array><dict>
+  <key>CFBundleTypeName</key><string>LoopStudio Project</string>
+  <key>CFBundleTypeRole</key><string>Editor</string>
+  <key>LSHandlerRank</key><string>Owner</string>
+  <key>LSTypeIsPackage</key><true/>
+  <key>CFBundleTypeIconFile</key><string>AppIcon</string>
+  <key>LSItemContentTypes</key><array><string>app.loopstudio.project</string></array>
+</dict></array>
 </dict></plist>
 PLIST
 # The same development identity as run-app.sh, so macOS keeps the microphone permission between installs.
@@ -38,4 +54,6 @@ codesign --force --sign "${identity:--}" "$stage" >/dev/null 2>&1 || codesign --
 # Replace the installed app in one move. A running installed copy keeps running with its old code.
 rm -rf "$app"
 ditto "$stage" "$app"
+# Finder learns the project type (one file with an icon) and that this app opens it.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" >/dev/null 2>&1 || true
 echo "installed $app (version $version, build $build)"

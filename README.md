@@ -181,6 +181,8 @@ cloud folder too): it shows as a group that opens and closes, with a subgroup fo
 projects. A subfolder with just one project (one folder per piece, its renders beside it) shows as that
 project. File > Rename Project… (or Rename… in a project's right-click menu) renames the package, and a
 folder of the same name around it.
+A project is a document package: Finder shows it as one file with the app icon, and a double-click (or a
+drop on the Dock icon) opens it in the one LoopStudio window.
 
 ## Repository layout
 

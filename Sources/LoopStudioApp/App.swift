@@ -2,8 +2,28 @@ import AppKit
 import LoopStudioCore
 import SwiftUI
 
+/// Opens a project that Finder hands over (a double-click on a .loopstudio package, or a drop on the Dock icon).
+/// Files that come before the model is ready wait for it.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var model: AppModel? { didSet { flush() } }
+    private var pending: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        pending += urls.filter { $0.pathExtension == "loopstudio" }
+        flush()
+    }
+
+    private func flush() {
+        guard let model, let url = pending.last else { return }
+        pending = []
+        // The last one wins: one project is open at a time.
+        Task { @MainActor in model.open(url) }
+    }
+}
+
 @main
 struct LoopStudioApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: AppModel
     @State private var assistant: AssistantModel
 
@@ -26,7 +46,10 @@ struct LoopStudioApp: App {
                 .tint(Theme.accent)
                 .preferredColorScheme(model.isLightTheme ? .light : .dark)
                 .frame(minWidth: 1320, minHeight: 700)
+                .onAppear { delegate.model = model }
         }
+        // A file from Finder goes to this one window, never a second one.
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 1500, height: 940)
         .commands {
             CommandGroup(replacing: .newItem) {

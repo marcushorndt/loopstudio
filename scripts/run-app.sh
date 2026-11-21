@@ -25,6 +25,22 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>LoopStudio records audio from your sound card input.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Ableton Link shares the tempo and the beat grid with other apps on your network.</string>
+<!-- A project is a package: Finder shows one file, and a double-click opens it here. -->
+<key>UTExportedTypeDeclarations</key><array><dict>
+  <key>UTTypeIdentifier</key><string>app.loopstudio.project</string>
+  <key>UTTypeDescription</key><string>LoopStudio Project</string>
+  <key>UTTypeConformsTo</key><array><string>com.apple.package</string><string>public.composite-content</string></array>
+  <key>UTTypeIconFile</key><string>AppIcon</string>
+  <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>loopstudio</string></array></dict>
+</dict></array>
+<key>CFBundleDocumentTypes</key><array><dict>
+  <key>CFBundleTypeName</key><string>LoopStudio Project</string>
+  <key>CFBundleTypeRole</key><string>Editor</string>
+  <key>LSHandlerRank</key><string>Owner</string>
+  <key>LSTypeIsPackage</key><true/>
+  <key>CFBundleTypeIconFile</key><string>AppIcon</string>
+  <key>LSItemContentTypes</key><array><string>app.loopstudio.project</string></array>
+</dict></array>
 </dict></plist>
 PLIST
 # A development certificate gives every build the same identity, so macOS keeps the microphone permission.

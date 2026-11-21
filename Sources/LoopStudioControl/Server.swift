@@ -10,6 +10,7 @@ public enum LoopStudioServer {
         for tool in StandardTools.namedTools(session: session) { registry.add(tool) }
         for tool in StandardTools.noteTools(session: session) { registry.add(tool) }
         for tool in StandardTools.meditationTools(session: session) { registry.add(tool) }
+        for tool in StandardTools.renderTools(session: session) { registry.add(tool) }
         for tool in skills.tools() { registry.add(tool) }
         for tool in extraTools { registry.add(tool) }
         var instructions = SkillCatalog.instructions + "\n" + StandardTools.instructions + "\n" + StandardTools.namedToolsNote

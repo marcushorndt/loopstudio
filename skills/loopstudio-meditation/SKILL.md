@@ -30,7 +30,7 @@ piece either helps that job or stays out of the way. Each principle below follow
 5. **Space before detail.** A low drone, a pad in the middle, the sign above, and a long, dark reverb around
    all of them. Little energy in the bright band (2 to 5 kHz) where the ear looks for warnings.
 6. **Steady loudness.** The piece fades in over a few breaths, stays at one level, and fades out at the end.
-   The loudness range stays small (2 to 5 LU). The mix leaves headroom (peaks near -7 dBFS); the limiter at
+   The loudness range stays small (2 to 5 LU). The mix leaves headroom (peaks between -7 and -4 dBFS); the limiter at
    the end of the master and the export step set the final loudness (-16 LUFS, true peak at most -1 dBTP).
 7. **The same piece in every tempo.** The piece is written in beats. Each tempo plays the same notes and the
    same number of breaths; only the length in minutes changes. A sound that depends on seconds (a release, a

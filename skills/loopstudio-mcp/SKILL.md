@@ -146,7 +146,8 @@ at once. A rendered file that no clip plays any more is removed from the project
 
 The server handles one request at a time. `render_bounce` renders the whole mix offline, hosted plugins
 included, and can take a long time on a long song. Give it a range (`startTick`, `endTick`) when you only
-need a part. `follow_simulate` takes up to 100000 launches; 1000 is enough for a check.
+need a part. `render_variants` renders the whole piece once per tempo and encodes each version, so it
+takes minutes for a long piece. `follow_simulate` takes up to 100000 launches; 1000 is enough for a check.
 
 ## 9. Resources
 
@@ -157,5 +158,6 @@ need a part. `follow_simulate` takes up to 100000 launches; 1000 is enough for a
 
 ## Related skills
 
-- `loopstudio-make-music`: build a track from nothing, and check the result with a bounce.
+- `loopstudio-make-music`: build a track from nothing, check the result with a bounce, and export
+  tempo variants with `render_variants`.
 - `loopstudio-patch-device`: write and change the programmable Patch device.

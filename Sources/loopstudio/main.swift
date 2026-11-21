@@ -19,6 +19,9 @@ func usage() -> Never {
       loopstudio devices
       loopstudio midi
       loopstudio mcp [--project <project.loopstudio>] [--files | --live]
+      loopstudio render-variants <project.loopstudio> --out <folder> [--tempi 40,45,50,55] [--name x] [--lufs -16 | --no-normalize]
+                 [--ceiling -1] [--quality 1] [--wav | --wav-only] [--tail 8] [--artist x] [--overwrite]
+                                                   one MP3 per tempo, normalized, and <name>.manifest.json (MP3 needs lame)
       loopstudio assistant-check [--model <id>] [<question>]   key from OPENAI_API_KEY or ANTHROPIC_API_KEY
     """)
     exit(2)
@@ -173,6 +176,42 @@ case "compose":
         print(MeditationWriter.summary(written.recipe, path: url).prettyString)
     } catch {
         FileHandle.standardError.write(Data("compose failed: \(error)\n".utf8)); exit(1)
+    }
+case "render-variants":
+    // The same export as the MCP tool render_variants; only the arguments differ.
+    guard args.count > 1, !args[1].hasPrefix("--"), let i = args.firstIndex(of: "--out"), i + 1 < args.count else { usage() }
+    func text(_ name: String) -> String? {
+        guard let k = args.firstIndex(of: name), k + 1 < args.count else { return nil }
+        return args[k + 1]
+    }
+    let packageURL = URL(fileURLWithPath: (args[1] as NSString).expandingTildeInPath).standardizedFileURL
+    let folder = URL(fileURLWithPath: (args[i + 1] as NSString).expandingTildeInPath, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+    var options = TempoVariants.Options(folder: folder.standardizedFileURL)
+    options.name = text("--name")
+    if let list = text("--tempi") {
+        let values = list.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard !values.isEmpty, values.allSatisfy({ $0 != nil }) else {
+            FileHandle.standardError.write(Data("--tempi takes numbers with commas, such as 40,45,50,55\n".utf8)); exit(2)
+        }
+        options.tempi = values.compactMap { $0 }
+    }
+    options.tailSeconds = option("--tail") ?? 0
+    options.normalize = !args.contains("--no-normalize")
+    options.mastering = Mastering.Settings(targetLUFS: option("--lufs") ?? -16, ceilingDb: option("--ceiling") ?? -1)
+    options.mp3Quality = option("--quality").map { Int($0) } ?? 1
+    options.mp3 = !args.contains("--wav-only")
+    options.keepWAV = args.contains("--wav")
+    options.artist = text("--artist")
+    options.overwrite = args.contains("--overwrite")
+    do {
+        let project = try TempoVariants.loadProject(at: packageURL)
+        let manifest = try await TempoVariants.run(project: project, package: packageURL, options: options) { line in
+            FileHandle.standardError.write(Data((line + "\n").utf8))
+        }
+        print(manifest["manifest"]?.stringValue ?? "")
+    } catch {
+        FileHandle.standardError.write(Data("render-variants: \(error)\n".utf8))
+        exit(1)
     }
 case "info":
     guard args.count > 1 else { usage() }

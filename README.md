@@ -134,7 +134,11 @@ Verified with Live on another Mac.
 
 **Export.** The whole arrangement, the loop brace or a time selection; the master mix or stems
 (every track after its fader, the returns, the master, aligned); a tail. Hosted plugins render in
-their own offline instances.
+their own offline instances. A bounce reports the loudness after EBU R128: integrated LUFS, loudness
+range and true peak. `loopstudio render-variants` (and the MCP tool `render_variants`) renders one
+piece at several tempi, one MP3 per tempo (`<name>-<bpm>_bpm.mp3`), each normalized to -16 LUFS
+with a true-peak limiter at -1 dBTP, and writes a manifest beside them. MP3 needs the `lame`
+encoder (`brew install lame`).
 
 **Agents.** `loopstudio mcp` is a Model Context Protocol server. While the app runs it forwards to
 the app's socket, so an agent edits the open project, drives the transport and launches scenes, with

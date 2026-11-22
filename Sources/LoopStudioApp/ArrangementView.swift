@@ -274,9 +274,10 @@ private struct ArrangementHeader: View {
             if track.mute { Text("M").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent) }
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
                 StereoMeter(levels: model.meterLevels(track: track.kind == .master ? nil : track.id))
-                    .frame(width: 5, height: AppModel.collapsedRow - 8)
+                    .frame(width: 7, height: AppModel.collapsedRow - 8)
             }
-            .padding(.trailing, 4)
+            // The same place as the meter of the open header: 6 points of padding and 2 more.
+            .padding(.trailing, 8)
         }
         .padding(.leading, 6)
         .frame(height: AppModel.collapsedRow)

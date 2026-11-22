@@ -2,7 +2,7 @@
 name: loopstudio-meditation
 description: Make meditation music for breath practice in loopstudio, one piece or a series, each delivered as one MP3 per tempo. The principles of breath-paced music (the breath is the clock, one sign per breath, two to four chords, development only in the sound), the recipe, compose_meditation, the check in the app, and render_variants with loudness normalization, MP3 files and a manifest. Use it when the person asks for meditation, yoga, breathing, relaxation or ambient music, or for a new piece in an existing series.
 metadata:
-  updated: "2026-11-21"
+  updated: "2026-11-22"
 ---
 
 # Meditation music for breath practice
@@ -70,6 +70,7 @@ from the seed:
 | exhale | false | A second sign on the exhale, a fourth lower and softer. False: one sign per breath, on the inhale. |
 | space | 0.7 | How big the room is, 0 to 1. 0: only the Space reverb. More: the layers also send to Hall (a long, dark reverb) and to Tape (a tape echo on a dotted half note, with its own reverb). |
 | flute | 0 | Breaths between flute phrases, 4 to 64; 0 leaves the flute out. A phrase is two or three long notes from the chord, high, starting on the exhale. A flute preset of a plugin synth can play the same notes (section 3b). |
+| piano | 0 | Breaths between piano phrases, 2 to 64; 0 leaves the piano out. A phrase is a slow broken chord of the chord of the moment, from the inhale, high and soft, with much Hall and Tape: two notes where the form is low, up to five where it is high. The built-in part plays a tine bell; a sampled piano plugin (for example Spitfire LABS or Decent Sampler with a piano library) on the Piano track plays the same notes (section 3b). |
 | signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 7 to 8 LU under the mix: clear, not in front. The bright signs start lower (chime 6 dB, tine 4 dB under the bowl and the gong), because they sound louder at the same level. |
 | introBreaths, outroBreaths | 4, 6 | The fades, only when `loop` is false. |
 | airBlock | 16 | 0 leaves the high layer out; any other value lets the form place it. |
@@ -97,6 +98,7 @@ The project has these tracks:
   again. Its volume and cutoff lanes follow the form.
 - **Air**: two soft, high tones of each chord where the form is strong. The seed picks the two tones.
 - **Flute** (with `flute`): phrases only where the form is strong.
+- **Piano** (with `piano`): broken chords through the whole piece, thinner where the form is low.
 - **Breath**: the Bell instrument; the sign.
 - **Space**: a return track with a long reverb. Every track sends to it.
 
@@ -136,8 +138,11 @@ is replaced only when it holds `meditation.json`. Hand edits in that project are
 
 ### 3b. A layer from a plugin synth (optional)
 
-An Audio Unit instrument can play the Drone, Pad or Air part instead of the built-in Drone, for example a
-synth with rich factory pads. The notes and the fades stay; only the instrument changes.
+An Audio Unit instrument can play the Drone, Pad, Air, Flute or Piano part instead of the built-in
+instrument, for example a synth with rich factory pads or a sampled piano. The notes and the fades stay; only
+the instrument changes. A sampler plugin (Spitfire LABS, Decent Sampler) keeps its sound in its own state, not
+in program changes: choose the patch in the plugin window once, and the project saves the plugin state. Skip
+step 2 for such a plugin.
 
 1. Replace the instrument with `command_apply`: `removeDevice` for the built-in Drone, then `insertDevice`
    with format `audiounit`, the identifier `type/subtype/manufacturer` and index 0. Remove the automation

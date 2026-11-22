@@ -52,6 +52,9 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
     public var space: Double
     /// Breaths between the flute phrases (two or three long notes from the chord, on the exhale); 0 leaves it out.
     public var flute: Int
+    /// Breaths between the piano phrases (a slow broken chord, high and soft, into the hall); 0 leaves it out.
+    /// The built-in part plays a tine bell; a sampled piano plugin (LABS, Decent Sampler) takes its notes.
+    public var piano: Int
     /// The piece ends as it starts (no fades), so a player can loop it; render_variants then folds the end into
     /// the start. False: a fade-in and a fade-out, for a piece that plays once.
     public var loop: Bool
@@ -65,20 +68,20 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
                 addNinth: Bool? = nil, sign: String? = nil, signEvery: Int = 1, signOctave: Int? = nil, signLevel: Double = 0,
                 introBreaths: Int = 4, outroBreaths: Int = 6, airBlock: Int = 16, motion: Double = 0.6,
                 exhale: Bool = false, space: Double = 0.7, flute: Int = 0, loop: Bool = true, form: String? = nil,
-                development: [Int]? = nil) {
+                development: [Int]? = nil, piano: Int = 0) {
         self.name = name; self.seed = seed; self.tempi = tempi; self.beatsPerBreath = beatsPerBreath; self.breaths = breaths
         self.key = key; self.mode = mode; self.progression = progression; self.chords = chords; self.breathsPerChord = breathsPerChord
         self.addNinth = addNinth; self.sign = sign; self.signEvery = signEvery; self.signOctave = signOctave; self.signLevel = signLevel
         self.introBreaths = introBreaths; self.outroBreaths = outroBreaths; self.airBlock = airBlock
         self.motion = motion
-        self.exhale = exhale; self.space = space; self.flute = flute
+        self.exhale = exhale; self.space = space; self.flute = flute; self.piano = piano
         self.loop = loop; self.form = form; self.development = development
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, seed, tempi, beatsPerBreath, breaths, key, mode, progression, chords, breathsPerChord, addNinth
         case sign, signEvery, signOctave, signLevel, introBreaths, outroBreaths, airBlock, motion
-        case exhale, space, flute, loop, form, development
+        case exhale, space, flute, loop, form, development, piano
     }
 
     /// Every field but `name` and `seed` may be left out of a JSON recipe.
@@ -105,6 +108,7 @@ public struct MeditationRecipe: Codable, Hashable, Sendable {
         exhale = try c.decodeIfPresent(Bool.self, forKey: .exhale) ?? d.exhale
         space = try c.decodeIfPresent(Double.self, forKey: .space) ?? d.space
         flute = try c.decodeIfPresent(Int.self, forKey: .flute) ?? d.flute
+        piano = try c.decodeIfPresent(Int.self, forKey: .piano) ?? d.piano
         loop = try c.decodeIfPresent(Bool.self, forKey: .loop) ?? d.loop
         form = try c.decodeIfPresent(String.self, forKey: .form)
         development = try c.decodeIfPresent([Int].self, forKey: .development)
@@ -159,6 +163,7 @@ public enum Meditation {
         guard (-24...12).contains(r.signLevel) else { throw Failure("signLevel must be -24 to 12 dB") }
         guard (0...1).contains(r.space) else { throw Failure("space must be 0 to 1") }
         guard r.flute == 0 || (4...64).contains(r.flute) else { throw Failure("flute must be 0 (none) or 4 to 64 breaths") }
+        guard r.piano == 0 || (2...64).contains(r.piano) else { throw Failure("piano must be 0 (none) or 2 to 64 breaths") }
         r.introBreaths = max(0, min(r.introBreaths, r.breaths / 4))
         r.outroBreaths = max(1, min(r.outroBreaths, r.breaths / 4))
         r.airBlock = max(0, r.airBlock)
@@ -559,9 +564,49 @@ public enum Meditation {
             fluteTracks = [fluteTrack]
         }
 
+        // Piano: every few breaths a slow broken chord of the chord of the moment, rising from the inhale, high and
+        // soft, with much hall and tape. Where the form is low it thins to two notes; where it is high, up to five.
+        var pianoTracks: [Track] = []
+        if r.piano > 0 {
+            var pianoRng = SeededRandom(r.seed ^ 0x7069_616E_6F)
+            var pianoNotes: [MIDINote] = []
+            var pb = (r.loop ? 0 : r.introBreaths) + 1 + pianoRng.int(max(1, r.piano))
+            let last = r.loop ? r.breaths - 1 : r.breaths - r.outroBreaths
+            while pb < last {
+                let e = intensity(Double(pb))
+                guard e >= 0.15 else { pb += 1; continue }
+                let tick = Int64(pb) * breath
+                let d = chordSpans.last { $0.start <= tick }?.degree ?? r.progression![0]
+                // Root, fifth, third, ninth, octave: open voicing, low to high.
+                var tones = [d, d + 4, d + 2 + 7, d + 1 + 7, d + 7].map { degree($0, base: 48 + root) }
+                tones = tones.map { p in var p = p; while p < 55 { p += 12 }; while p > 88 { p -= 12 }; return p }
+                tones = Array(Set(tones)).sorted()
+                let count = min(tones.count, 2 + Int((e * 3).rounded()))
+                // Up from the root, now and then down from the top.
+                var line = Array(tones.prefix(count))
+                if pianoRng.int(3) == 0 { line.reverse() }
+                var at = tick + Int64(pianoRng.int(2)) * (Tick.perQuarter / 2)
+                for (n, p) in line.enumerated() {
+                    let velocity = 34 + Int(e * 22) + pianoRng.int(8) - (n == 0 ? 0 : 4)
+                    let length = breath * 2 - (at - tick)
+                    pianoNotes.append(note(at, max(Tick.perQuarter, length), p, velocity))
+                    at += Tick.perQuarter + Int64(pianoRng.int(3)) * (Tick.perQuarter / 2)
+                }
+                pb += r.piano + pianoRng.int(r.piano / 2 + 1) - r.piano / 4
+            }
+            let piano = slot("bell", [
+                "type": 3, "tone": 0.38, "decay": 7, "damping": 0.6, "strike": 0.3, "beat": 0.08,
+                "velocity": 0.6, "spread": 0.5, "volume": -10,
+            ], name: "Piano")
+            var pianoTrack = Track(id: TrackID(roomIDs.uuid()), name: "Piano", kind: .midi, colorIndex: 5, volumeDb: -10,
+                                   clips: [clip("Piano", pianoNotes)], devices: [piano], sends: sends(space: -8, hall: -4, tape: -7))
+            pianoTrack.devices = pianoTrack.devices.map { var dv = $0; dv.id = DeviceID(roomIDs.uuid()); return dv }
+            pianoTracks = [pianoTrack]
+        }
+
         var droneT = droneTrack, airT = airTrack
         fadeIn(&droneT); fadeIn(&padTrack); fadeIn(&airT)
-        project.tracks = [droneT, padTrack, airT] + fluteTracks + [signTrack, space] + roomTracks
+        project.tracks = [droneT, padTrack, airT] + fluteTracks + pianoTracks + [signTrack, space] + roomTracks
 
         // The master: a low cut, a little less of the bright band the ear watches, and a limiter last, ready for
         // the final loudness at export.

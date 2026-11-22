@@ -13,7 +13,7 @@ func usage() -> Never {
       loopstudio tempo <file>... [--loop] [--render BPM]   the tempo, the transients, and (with --render) the time per warp mode
       loopstudio info <project.loopstudio>
       loopstudio compose <new.loopstudio | folder of pieces> [--recipe recipe.json] [--seed N] [--name x] [--key D] [--mode dorian]
-                 [--sign bowl|gong|chime|tine] [--every 1|2] [--sign-level dB] [--motion 0-1] [--exhale] [--space 0-1] [--flute breaths]
+                 [--sign bowl|gong|chime|tine] [--every 1|2] [--sign-level dB] [--motion 0-1] [--exhale] [--space 0-1] [--flute breaths] [--piano breaths]
              [--breaths 72] [--form arch|wave|drift|rise] [--no-loop] [--chords 2] [--tempi 40,45,50,55] [--overwrite]
                  a meditation piece for breath practice; the recipe goes to <project>/meditation.json
       loopstudio units
@@ -171,6 +171,7 @@ case "compose":
     if let v = text("--motion"), let n = Double(v) { fields["motion"] = n }
     if let v = text("--space"), let n = Double(v) { fields["space"] = n }
     if let v = text("--flute"), let n = Int(v) { fields["flute"] = n }
+    if let v = text("--piano"), let n = Int(v) { fields["piano"] = n }
     if args.contains("--exhale") { fields["exhale"] = true }
     if let v = text("--form") { fields["form"] = v }
     if args.contains("--no-loop") { fields["loop"] = false }

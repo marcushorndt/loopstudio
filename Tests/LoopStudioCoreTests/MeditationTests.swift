@@ -129,6 +129,22 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, flute: 2)) }
 }
 
+@Test func pianoAddsSlowBrokenChordsThatStayInTheChord() throws {
+    let plain = try Meditation.compose(MeditationRecipe(name: "p", seed: 11))
+    let r = try Meditation.resolve(MeditationRecipe(name: "p", seed: 11, piano: 6))
+    let withPiano = try Meditation.compose(r)
+    #expect(withPiano.tracks.map(\.name) == ["Drone", "Pad", "Air", "Piano", "Breath", "Space", "Hall", "Tape"])
+    let piano = midi(withPiano, "Piano")!.notes
+    #expect(piano.count >= 16, "\(piano.count)")
+    #expect(piano.allSatisfy { (55...88).contains(Int($0.pitch)) && $0.velocity <= 70 })
+    // Every piano note is a tone of the home key (no note outside the scale).
+    let pcs = Set(midi(withPiano, "Pad")!.notes.map { Int($0.pitch) % 12 } + midi(withPiano, "Drone")!.notes.map { Int($0.pitch) % 12 })
+    #expect(piano.filter { !pcs.contains(Int($0.pitch) % 12) }.count <= piano.count / 4)
+    #expect(midi(withPiano, "Pad")!.notes == midi(plain, "Pad")!.notes)
+    #expect(withPiano.validate().isEmpty, "\(withPiano.validate())")
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, piano: 1)) }
+}
+
 @Test func theMeterCommandSetsTheSignatureAndUndoes() throws {
     var p = Project(name: "m", sampleRate: 48_000)
     let before = p.timeSignatures

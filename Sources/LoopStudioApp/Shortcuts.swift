@@ -132,7 +132,7 @@ enum AppAction: String, CaseIterable, Identifiable {
         case .stopAllClips: KeyBinding(".", [.command, .shift])
         case .captureSession: KeyBinding("c", [.command, .shift])
         case .loopSelection: KeyBinding("l", .command)
-        case .loopToggle: KeyBinding("l", [.command, .shift])
+        case .loopToggle: KeyBinding("l", [])
         case .insertAudioTrack: KeyBinding("t", .command)
         case .insertMIDITrack: KeyBinding("t", [.command, .shift])
         case .insertReturnTrack: KeyBinding("t", [.command, .option])

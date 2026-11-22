@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import LoopStudioCore
 import LoopStudioEngine
@@ -37,6 +38,10 @@ struct SidebarView: View {
             guard !unitsLoaded else { return }
             units = await Task.detached { AudioUnitCatalog.list() }.value
             unitsLoaded = true
+        }
+        // A plugin installed or removed while the app runs shows up without a restart.
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioUnitComponentManager.registrationsChangedNotification)) { _ in
+            Task { units = await Task.detached { AudioUnitCatalog.list() }.value }
         }
     }
 

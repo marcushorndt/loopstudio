@@ -68,9 +68,9 @@ from the seed:
 | sign, signEvery | from the seed, 1 | bowl, gong, chime or tine; every 1 or 2 breaths. |
 | motion | 0.6 | How much the mod oscillators move the Drone, Pad and Air: 0 none, 1 the most. The notes stay the same. |
 | exhale | false | A second sign on the exhale, a fourth lower and softer. False: one sign per breath, on the inhale. |
-| space | 0.7 | How big the room is, 0 to 1. 0: only the Space reverb. More: the layers also send to Hall (a long, dark reverb) and to Tape (a tape echo on a dotted half note, with its own reverb). |
+| space | 0.7 | How big the room is, 0 to 1. 0: only the Space reverb. More: the layers also send to Hall (a long, dark reverb) and to Tape (a tape echo on a dotted half note, with its own reverb). The Breath track sends to the reverbs only, never to Tape: the sign marks the breath and must not repeat off it. Keep it that way when you add sends by hand. |
 | flute | 0 | Breaths between flute phrases, 4 to 64; 0 leaves the flute out. A phrase is two or three long notes from the chord, high, starting on the exhale. A flute preset of a plugin synth can play the same notes (section 3b). |
-| piano | 0 | Breaths between piano phrases, 2 to 64; 0 leaves the piano out. A phrase is a slow broken chord of the chord of the moment, from the inhale, high and soft, with much Hall and Tape: two notes where the form is low, up to five where it is high. The built-in part plays a tine bell; a sampled piano plugin (for example Spitfire LABS or Decent Sampler with a piano library) on the Piano track plays the same notes (section 3b). |
+| piano | 0 | Breaths between piano phrases, 1 to 64; 0 leaves the piano out. A phrase is a slow broken chord of the chord of the moment, from the inhale, high and soft, with much Hall and Tape: two notes where the form is low, up to five where it is high. The built-in part plays a tine bell; a sampled piano plugin (for example Spitfire LABS or Decent Sampler with a piano library) on the Piano track plays the same notes (section 3b). |
 | signLevel | 0 | The sign louder (+) or softer (-) in dB, -24 to 12. The default sits about 7 to 8 LU under the mix: clear, not in front. The bright signs start lower (chime 6 dB, tine 4 dB under the bowl and the gong), because they sound louder at the same level. |
 | introBreaths, outroBreaths | 4, 6 | The fades, only when `loop` is false. |
 | airBlock | 16 | 0 leaves the high layer out; any other value lets the form place it. |
@@ -140,33 +140,27 @@ is replaced only when it holds `meditation.json`. Hand edits in that project are
 
 An Audio Unit instrument can play the Drone, Pad, Air, Flute or Piano part instead of the built-in
 instrument, for example a synth with rich factory pads or a sampled piano. The notes and the fades stay; only
-the instrument changes. A sampler plugin (Spitfire LABS, Decent Sampler) keeps its sound in its own state, not
-in program changes: choose the patch in the plugin window once, and the project saves the plugin state. Skip
-step 2 for such a plugin.
+the instrument changes.
 
 1. Replace the instrument with `command_apply`: `removeDevice` for the built-in Drone, then `insertDevice`
    with format `audiounit`, the identifier `type/subtype/manufacturer` and index 0. Remove the automation
    lanes that pointed at the old device (the Pad cutoff lane).
 2. Pick the preset with MIDI controls in the clip (`setMIDIControls`): bank select (CC 0 or CC 32) at tick 0,
-   the program change at tick 1. The command replaces all controls of the clip, so send them in one list.
+   the program change at tick 1, all in one list (the command replaces the clip's controls). A sampler
+   (Decent Sampler, LABS) keeps its patch in the plugin state instead: the person picks it in the plugin window.
 3. Many synths drop notes while a program loads. Start the first note at least one beat after the program
    change; shorten that first note by the same amount.
-4. Set the level of the layer at the end value of its volume fade lane, not only the track volume: the lane
-   drives the volume. Measure each layer alone with `render_bounce`. Playback and a render that start inside
-   the piece chase the MIDI before the start (the last bank select, program change and controller values,
-   and the notes that still hold, half a second after a program change), so the plugin plays the right preset
-   from any position. Keep the mix about
-   5 LU above the sign track alone, as in a composed piece. The layers fade in over the intro breaths, so the
-   sign alone sounds in the first seconds.
+4. Set the level at the end value of the layer's volume fade lane (the lane drives the volume), not only the
+   track volume. Measure each layer alone with `render_bounce`; keep the mix about 5 LU above the sign alone.
+   Playback and renders that start inside the piece chase the MIDI before the start (bank, program, controllers,
+   held notes), so the plugin plays the right preset from any position.
 5. Measure on a copy of the project. A headless session saves its changes (a mute for a solo check, too)
    into the project and its journal.
 6. Shape the sound over the piece with automation lanes on the plugin's parameters (`plugin_params`
    lists the keys, `au.<address>`; `setAutomation` with that key as `parameter`), with `param_set`, or
    with MIDI controls in the clip. Keep a long-range lane subtle: a few points, 10 to 20 breaths apart,
-   inside a narrow range. Some plugins emulate hardware whose parameters are front-panel knobs: the
-   knobs show their own position, not the preset's values, and a knob move sets the value at once. Put
-   the first point of such a lane after the program change, near the preset's own value: find it by a
-   short solo bounce per value and compare the sound with the bounce that has no lane.
+   inside a narrow range. On a plugin whose parameters are front-panel knobs, a knob move sets the value at
+   once: put the first point after the program change, near the preset's own value (compare short solo bounces).
 
 ### 4. Render every tempo
 

@@ -114,10 +114,13 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     #expect(big.tracks.map(\.name) == ["Drone", "Pad", "Air", "Flute", "Breath", "Space", "Hall", "Tape"])
     let tape = big.tracks.first { $0.name == "Tape" }!
     #expect(tape.devices.map(\.identifier) == ["tapeEcho", "reverb"])
-    for name in ["Pad", "Air", "Flute", "Breath"] {
+    for name in ["Pad", "Air", "Flute"] {
         let t = big.tracks.first { $0.name == name }!
         #expect(Set(t.sends.map(\.target)) == Set(big.tracks.filter { $0.kind == .returnTrack }.map(\.id)), "\(name)")
     }
+    // The breath sign gets reverb, never the echo: it must not repeat off the breath.
+    let breathSends = Set(big.tracks.first { $0.name == "Breath" }!.sends.map(\.target))
+    #expect(breathSends == Set(big.tracks.filter { $0.name == "Space" || $0.name == "Hall" }.map(\.id)))
     // The flute plays on the exhale, high, now and then; the other layers keep their notes.
     let flute = midi(big, "Flute")!.notes
     let breath = Int64(6) * Tick.perQuarter
@@ -142,7 +145,7 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     #expect(piano.filter { !pcs.contains(Int($0.pitch) % 12) }.count <= piano.count / 4)
     #expect(midi(withPiano, "Pad")!.notes == midi(plain, "Pad")!.notes)
     #expect(withPiano.validate().isEmpty, "\(withPiano.validate())")
-    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, piano: 1)) }
+    #expect(throws: Meditation.Failure.self) { try Meditation.compose(MeditationRecipe(name: "x", seed: 1, piano: 65)) }
 }
 
 @Test func theMeterCommandSetsTheSignatureAndUndoes() throws {

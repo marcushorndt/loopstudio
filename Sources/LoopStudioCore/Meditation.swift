@@ -163,7 +163,7 @@ public enum Meditation {
         guard (-24...12).contains(r.signLevel) else { throw Failure("signLevel must be -24 to 12 dB") }
         guard (0...1).contains(r.space) else { throw Failure("space must be 0 to 1") }
         guard r.flute == 0 || (4...64).contains(r.flute) else { throw Failure("flute must be 0 (none) or 4 to 64 breaths") }
-        guard r.piano == 0 || (2...64).contains(r.piano) else { throw Failure("piano must be 0 (none) or 2 to 64 breaths") }
+        guard r.piano == 0 || (1...64).contains(r.piano) else { throw Failure("piano must be 0 (none) or 1 to 64 breaths") }
         r.introBreaths = max(0, min(r.introBreaths, r.breaths / 4))
         r.outroBreaths = max(1, min(r.outroBreaths, r.breaths / 4))
         r.airBlock = max(0, r.airBlock)
@@ -306,11 +306,12 @@ public enum Meditation {
         let hallID = TrackID(roomIDs.uuid()), tapeID = TrackID(roomIDs.uuid())
         let roomOffset = r.space > 0 ? 20 * log10(r.space / 0.7) : -60
         /// Sends to the Space, and with `space` also to the Hall and the Tape, at levels for space 0.7.
-        func sends(space s: Double, hall: Double, tape: Double) -> [Send] {
+        /// `tape: nil` keeps a track out of the echo bus.
+        func sends(space s: Double, hall: Double, tape: Double?) -> [Send] {
             var list = [Send(target: spaceID, levelDb: s)]
             if r.space > 0 {
                 list.append(Send(target: hallID, levelDb: max(-60, hall + roomOffset)))
-                list.append(Send(target: tapeID, levelDb: max(-60, tape + roomOffset)))
+                if let tape { list.append(Send(target: tapeID, levelDb: max(-60, tape + roomOffset))) }
             }
             return list
         }
@@ -500,8 +501,9 @@ public enum Meditation {
         ])
         // The bright signs sound louder at the same level: the chime 6 dB and the tine 4 dB under the bowl and the gong.
         let brightTrim = [0.0, 0.0, -6.0, -4.0][type]
+        // The sign marks the breath: reverb makes it wide, but an echo would sound it again off the breath, so no Tape.
         let signTrack = Track(id: TrackID(uuid()), name: "Breath", kind: .midi, colorIndex: 2, volumeDb: -4 + brightTrim + r.signLevel,
-                              clips: [clip("Sign", signNotes)], devices: [bell], sends: sends(space: -11, hall: -16, tape: -12))
+                              clips: [clip("Sign", signNotes)], devices: [bell], sends: sends(space: -11, hall: -12, tape: nil))
 
         // The fade-in: the tracks rise over the intro (the sign is there from the first breath, as the clock).
         let intro = Int64(r.introBreaths) * breath

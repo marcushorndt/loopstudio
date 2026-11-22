@@ -145,7 +145,7 @@ public extension StandardTools {
                     "exhale": .object(["type": .string("boolean"), "description": .string("A second, lower and softer sign on the exhale (a fourth under the inhale note). Default false: one sign per breath, on the inhale.")]),
                     "space": Schema.number("How big the room is, 0 to 1: 0 only the Space reverb; more sends the layers to a long Hall reverb and a Tape echo bus with its own reverb. Default 0.7."),
                     "flute": int("Breaths between flute phrases (two or three long notes from the chord, on the exhale), 4 to 64; 0 leaves the flute out. Default 0."),
-                    "piano": int("Breaths between piano phrases (a slow broken chord of the chord of the moment, high and soft, into the hall; 2 notes where the form is low, up to 5 where it is high), 2 to 64; 0 leaves the piano out. The built-in part plays a tine bell; load a sampled piano plugin on the Piano track for a real piano. Default 0."),
+                    "piano": int("Breaths between piano phrases (a slow broken chord of the chord of the moment, high and soft, into the hall; 2 notes where the form is low, up to 5 where it is high), 1 to 64; 0 leaves the piano out. The built-in part plays a tine bell; load a sampled piano plugin on the Piano track for a real piano. Default 0."),
                     "introBreaths": int("Breaths of fade-in. Default 4."),
                     "outroBreaths": int("Breaths of fade-out. Default 6."),
                     "airBlock": int("The high layer comes and goes in blocks of this many breaths; 0 leaves it out. Default 16."),

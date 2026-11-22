@@ -107,6 +107,24 @@ struct StatusBar: View {
     /// A new message holds the line for a few seconds before the hover text may take it back.
     @State private var statusFresh = false
 
+    /// Where the next play starts and, while the song plays, where the playhead is: bar, beat, sixteenth and time.
+    private var markerReadout: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 10, paused: !model.transportPlaying)) { _ in
+            HStack(spacing: 12) {
+                let start = model.nextStart
+                (Text("Start ").foregroundStyle(Theme.dim)
+                    + Text("\(model.positionText(start))  \(model.timeText(start))").foregroundStyle(Theme.text))
+                    .hint("Where the next play starts. Left and Right move it a grid step; while the song plays, a click in the tracks sets it.")
+                if model.transportPlaying {
+                    let now = model.currentTick
+                    (Text("Playhead ").foregroundStyle(Theme.dim)
+                        + Text("\(model.positionText(now))  \(model.timeText())").foregroundStyle(Theme.text))
+                }
+            }
+            .font(.system(size: 11, design: .monospaced))
+        }
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             // A mode that swallows clicks or keys stays visible whatever the pointer rests on.
@@ -123,6 +141,7 @@ struct StatusBar: View {
                     .lineLimit(1).foregroundStyle(model.status.isEmpty ? Theme.dim : Theme.accent)
             }
             Spacer()
+            if model.viewMode == .arrangement { markerReadout }
             Text("\(Int(model.sampleRate / 1000)) kHz").foregroundStyle(Theme.dim)
             if let s = model.selectedTrack.flatMap({ model.project.track($0) }) { Text(s.name).foregroundStyle(Theme.dim) }
             if model.detailOpen { DetailTabs() }

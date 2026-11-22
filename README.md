@@ -154,7 +154,8 @@ badges beside their bar numbers (ruler menu: Insert Meter Change at Playhead): d
 it to type the meter, delete it from its menu. The bar lines, the bar numbers, the position and the bar snap
 follow the changes. In the Arrangement, Left and Right move the start of the next play one grid step;
 while the song plays they move the insert marker and the playhead runs on. Shift with Left or Right marks a
-range from there, one grid step a press.
+range from there, one grid step a press. The status bar shows the start (bar, beat, sixteenth and time) and, while the song
+plays, the playhead.
 
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.

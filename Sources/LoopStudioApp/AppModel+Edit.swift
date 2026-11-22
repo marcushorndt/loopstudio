@@ -338,7 +338,7 @@ extension AppModel {
     /// start of the next play, on the selected track (all tracks when none is selected).
     func extendRange(by steps: Int) {
         let grid = max(1, arrangementGrid)
-        let start = transportPlaying ? (insertMarker ?? playStart) : currentTick
+        let start = nextStart
         var anchor: Tick, end: Tick, ids: Set<TrackID>
         if let r = rangeSelection, let a = rangeAnchor, a == r.start || a == r.end {
             anchor = a; end = a == r.start ? r.end : r.start; ids = r.tracks
@@ -355,7 +355,7 @@ extension AppModel {
     /// Moves the start of the next play by `steps` grid steps, onto the grid.
     func stepStartMarker(by steps: Int) {
         let grid = max(1, arrangementGrid)
-        let base = transportPlaying ? (insertMarker ?? playStart) : currentTick
+        let base = nextStart
         // From a point off the grid, the first step lands on the grid line in that direction.
         let raw = base.rawValue
         let onGrid = steps > 0 ? (raw / grid + 1) * grid : ((raw + grid - 1) / grid - 1) * grid

@@ -780,10 +780,23 @@ final class AppModel {
         apply(.setTimeSignatures(changes: project.timeSignatures.filter { $0.tick != tick }), key: nil)
     }
 
-    func timeText() -> String {
-        let s = Double(currentFrame) / sampleRate
-        return String(format: "%d:%05.2f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60))
+    func timeText() -> String { Self.clock(Double(currentFrame) / sampleRate) }
+
+    /// "bar. beat. sixteenth" of any tick, through the meter changes.
+    func positionText(_ tick: Tick) -> String {
+        let p = meterMap.position(max(0, tick.rawValue))
+        return "\(p.bar). \(p.beat). \(p.sixteenth)"
     }
+
+    /// The time of any tick through the tempo map, as "m:ss.hh".
+    func timeText(_ tick: Tick) -> String { Self.clock(project.tempoMap.seconds(at: max(0, tick))) }
+
+    static func clock(_ s: Double) -> String {
+        String(format: "%d:%05.2f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60))
+    }
+
+    /// Where the next play starts: the insert marker while the song plays, else the playhead.
+    var nextStart: Tick { transportPlaying ? (insertMarker ?? playStart) : currentTick }
 
     // MARK: Transport
 

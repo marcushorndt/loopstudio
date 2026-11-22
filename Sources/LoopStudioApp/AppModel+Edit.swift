@@ -215,6 +215,12 @@ extension AppModel {
 
     /// Shift and an arrow key in the Session view: the marking grows from the anchor to the new slot.
     func extendSelection(rows: Int, tracks: Int) {
+        // In the Arrangement, Shift-left and Shift-right mark time from the start of the next play, one grid step
+        // a press; the other end stays where it was.
+        if viewMode == .arrangement, rows == 0, tracks != 0, markedMIDIClip == nil, markedAudioClip == nil {
+            extendRange(by: tracks)
+            return
+        }
         guard viewMode == .session else { moveSelection(rows: rows, tracks: tracks); return }
         let columns = sessionColumns
         guard !columns.isEmpty else { return }
@@ -305,6 +311,12 @@ extension AppModel {
             nudgeNotes(pitch: -rows, time: Int64(tracks) * noteStep, toGrid: snapNotes)
             return
         }
+        // In the Arrangement, left and right move where the next play starts, one grid step: while the transport
+        // runs, the insert marker (the running playhead goes on); while it stands, the playhead itself.
+        if viewMode == .arrangement, rows == 0, tracks != 0 {
+            stepStartMarker(by: tracks)
+            return
+        }
         let columns = viewMode == .session ? sessionColumns : orderedTracks
         guard !columns.isEmpty else { return }
         let current = selectedTrack.flatMap { id in columns.firstIndex { $0.id == id } } ?? 0
@@ -320,6 +332,35 @@ extension AppModel {
         selectedSceneRow = row
         let track = columns[column]
         selectedClip = row < track.slots.count ? track.slots[row]?.clip.id : nil
+    }
+
+    /// Grows or shrinks the marked range by grid steps at its moving end. Without a range, it starts at the
+    /// start of the next play, on the selected track (all tracks when none is selected).
+    func extendRange(by steps: Int) {
+        let grid = max(1, arrangementGrid)
+        let start = transportPlaying ? (insertMarker ?? playStart) : currentTick
+        var anchor: Tick, end: Tick, ids: Set<TrackID>
+        if let r = rangeSelection, let a = rangeAnchor, a == r.start || a == r.end {
+            anchor = a; end = a == r.start ? r.end : r.start; ids = r.tracks
+        } else {
+            anchor = Tick(start.rawValue / grid * grid); end = anchor
+            ids = selectedTrack.map { [$0] } ?? Set(orderedTracks.map(\.id))
+        }
+        end = Tick(max(0, (end.rawValue / grid + Int64(steps)) * grid))
+        guard end != anchor else { rangeSelection = nil; rangeAnchor = nil; return }
+        selectRange(from: anchor, to: end, tracks: ids)
+        rangeAnchor = anchor
+    }
+
+    /// Moves the start of the next play by `steps` grid steps, onto the grid.
+    func stepStartMarker(by steps: Int) {
+        let grid = max(1, arrangementGrid)
+        let base = transportPlaying ? (insertMarker ?? playStart) : currentTick
+        // From a point off the grid, the first step lands on the grid line in that direction.
+        let raw = base.rawValue
+        let onGrid = steps > 0 ? (raw / grid + 1) * grid : ((raw + grid - 1) / grid - 1) * grid
+        let target = Tick(max(0, onGrid + Int64(steps - steps.signum()) * grid))
+        if transportPlaying { insertMarker = target } else { seek(to: target) }
     }
 
     /// The columns of the Session view in their shown order: the tracks, the busses, then the master.

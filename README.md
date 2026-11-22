@@ -152,7 +152,9 @@ up and down. The MCP sets it with `tempo_set` (`numerator`, `denominator`). The 
 its points are the tempo changes, a straight segment ramps, a hold jumps. Meter changes sit in the ruler as small
 badges beside their bar numbers (ruler menu: Insert Meter Change at Playhead): drag one to another bar, click
 it to type the meter, delete it from its menu. The bar lines, the bar numbers, the position and the bar snap
-follow the changes.
+follow the changes. In the Arrangement, Left and Right move the start of the next play one grid step;
+while the song plays they move the insert marker and the playhead runs on. Shift with Left or Right marks a
+range from there, one grid step a press.
 
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.

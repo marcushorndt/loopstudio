@@ -202,6 +202,8 @@ final class AppModel {
     /// The last click selected a track (its header or its mixer strip), not a clip. Delete then removes the track.
     var trackFocused = false
     var rangeSelection: RangeSelection?
+    /// The fixed end of a range marked with Shift and the arrow keys.
+    var rangeAnchor: Tick?
     var clipboard: [ClipboardItem] = []
     /// A device copied from its card (⌘C with the card marked). Paste puts a copy on the selected track.
     /// The last copy wins: a copied device clears the clip clipboard and the other way round.
@@ -786,10 +788,10 @@ final class AppModel {
     // MARK: Transport
 
     /// Where Space started playback. Stopping with Space returns here.
-    private var playStart: Tick = 0
+    private(set) var playStart: Tick = 0
     /// Where a click in the tracks put the start while the song played, like Live's insert marker: Space or
     /// Stop goes there, and the next play starts there. The playhead runs on meanwhile.
-    private(set) var insertMarker: Tick?
+    var insertMarker: Tick?
 
     /// Space: play from the cursor, or stop and return to where playback began.
     func togglePlay() {

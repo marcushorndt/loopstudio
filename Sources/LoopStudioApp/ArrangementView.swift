@@ -251,14 +251,63 @@ private struct ArrangementHeader: View {
             .hint("Drag to change the height of the track.")
     }
 
+    /// The triangle that folds the track to a slim row and opens it again.
+    private var foldButton: some View {
+        let folded = model.isCollapsed(track)
+        return Button { model.toggleCollapsed(track) } label: {
+            Image(systemName: folded ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold))
+                .foregroundStyle(Theme.dim).frame(width: 10, height: 12).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hint(folded ? "Open the track." : "Fold the track to a slim row with its name and level.")
+    }
+
+    /// A folded track: the colour, the triangle, the name and a small level meter in one slim row.
+    private var foldedBody: some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2).fill(Theme.track(track.colorIndex)).frame(width: 6, height: AppModel.collapsedRow - 6)
+            foldButton
+            Text(track.name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                .contentShape(Rectangle())
+                .simultaneousGesture(TapGesture(count: 2).onEnded { model.openTrackInspector(track.id) })
+            Spacer(minLength: 2)
+            if track.mute { Text("M").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent) }
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+                StereoMeter(levels: model.meterLevels(track: track.kind == .master ? nil : track.id))
+                    .frame(width: 5, height: AppModel.collapsedRow - 8)
+            }
+            .padding(.trailing, 4)
+        }
+        .padding(.leading, 6)
+        .frame(height: AppModel.collapsedRow)
+        .background(model.selectedTrack == track.id ? Theme.panelRaised : Theme.panel)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
     var body: some View {
+        if model.isCollapsed(track) {
+            foldedBody
+                .contentShape(Rectangle())
+                .onTapGesture { model.focusTrack(track.id) }
+                .contextMenu {
+                    if track.kind == .master { AutomationLanesMenu(track: track) } else { TrackMenuItems(track: track, showsAutomation: true) }
+                }
+        } else {
+            openBody
+        }
+    }
+
+    private var openBody: some View {
         HStack(alignment: .top, spacing: 6) {
             RoundedRectangle(cornerRadius: 2).fill(Theme.track(track.colorIndex)).frame(width: 6)
             VStack(alignment: .leading, spacing: 4) {
-                Text(track.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 3) {
+                    foldButton
+                    Text(track.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
                     // A double-click on the name opens the inspector; on the buttons it would toggle them twice.
                     .contentShape(Rectangle())
                     .simultaneousGesture(TapGesture(count: 2).onEnded { model.openTrackInspector(track.id) })
+                }
                 HStack(spacing: 4) {
                     if track.kind != .master {
                         pill("S", on: track.solo, tint: Theme.track(5)) { model.toggleSolo(track) }.midiLearnable(.solo(track.id))
@@ -533,8 +582,18 @@ private struct Lane: View {
                     }
                 }
             }
-            ForEach(track.clips, id: \.id) { clip in
-                ArrangementClip(clip: clip, track: track, trackIndex: index, trackCount: count)
+            if model.isCollapsed(track) {
+                // Folded: each clip is a thin bar in the track colour; open the track to edit it.
+                ForEach(track.clips, id: \.id) { clip in
+                    RoundedRectangle(cornerRadius: 2).fill(Theme.track(clip.colorIndex ?? track.colorIndex).opacity(0.6))
+                        .frame(width: max(1, tickX(clip.start + clip.length, model) - tickX(clip.start, model)), height: AppModel.collapsedRow - 8)
+                        .offset(x: tickX(clip.start, model), y: 4)
+                        .allowsHitTesting(false)
+                }
+            } else {
+                ForEach(track.clips, id: \.id) { clip in
+                    ArrangementClip(clip: clip, track: track, trackIndex: index, trackCount: count)
+                }
             }
             // The first lane lies in the track row, over the clips and under their headers. In the automation
             // mode it takes the clicks there; otherwise it only shows and the clips keep their drags.

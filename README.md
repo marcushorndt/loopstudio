@@ -155,7 +155,8 @@ it to type the meter, delete it from its menu. The bar lines, the bar numbers, t
 follow the changes. In the Arrangement, Left and Right move the start of the next play one grid step;
 while the song plays they move the insert marker and the playhead runs on. Shift with Left or Right marks a
 range from there, one grid step a press. The status bar shows the start (bar, beat, sixteenth and time) and, while the song
-plays, the playhead.
+plays, the playhead. The triangle beside a track name folds the track to a slim row with its name and a small level
+meter; the returns and the master start folded. The fold is saved with the project.
 
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.

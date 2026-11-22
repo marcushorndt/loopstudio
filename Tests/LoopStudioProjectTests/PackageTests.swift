@@ -328,3 +328,15 @@ private func rewriteHeader(_ dir: URL, _ edit: (inout [String: Any]) -> Void) th
     #expect(replay.failure != nil)
     #expect(replay.project.randomSeed == 1)
 }
+
+@Test func aFoldedTrackStaysFoldedAfterASave() throws {
+    var p = try richProject()
+    p.tracks[0].collapsed = true
+    p.master.collapsed = false
+    let dir = Temp.directory()
+    try ProjectPackage.write(p, to: dir)
+    let loaded = try ProjectPackage.read(from: dir).project
+    #expect(loaded.tracks[0].collapsed == true)
+    #expect(loaded.master.collapsed == false)
+    #expect(loaded.tracks.dropFirst().allSatisfy { $0.collapsed == nil })
+}

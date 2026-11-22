@@ -1074,6 +1074,9 @@ public struct Track: Hashable, Codable, Sendable, Identifiable {
     /// bottom, and whether they were folded away. View state, saved with the project. Not an edit: no undo.
     public var automationLanes: [ParameterAddress]?
     public var automationFolded: Bool?
+    /// Folded to a slim row in the arrangement (name and a small meter). `nil`: the default, folded for a
+    /// return or the master, open for the others. View state, saved with the project. Not an edit: no undo.
+    public var collapsed: Bool?
     /// The session clip that played, or was ready to play, when the project was saved, so the next Play
     /// after a reopen starts it again. `keptStop`: the track was stopped in the session instead (silent).
     /// Not an edit: no undo.

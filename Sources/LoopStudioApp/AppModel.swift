@@ -313,6 +313,19 @@ final class AppModel {
         didSet { if automationShown != oldValue { dirty = true; scheduleSave() } }
     }
     /// Tracks whose lanes are folded away for now.
+    /// Tracks folded or opened against their default in the arrangement (returns and the master fold by default).
+    var trackFold: [TrackID: Bool] = [:] {
+        didSet { if trackFold != oldValue { dirty = true; scheduleSave() } }
+    }
+    static func foldsByDefault(_ track: Track) -> Bool { track.kind == .returnTrack || track.kind == .master }
+    func isCollapsed(_ track: Track) -> Bool { trackFold[track.id] ?? Self.foldsByDefault(track) }
+    func toggleCollapsed(_ track: Track) {
+        let now = !isCollapsed(track)
+        trackFold[track.id] = now == Self.foldsByDefault(track) ? nil : now
+    }
+    /// The height of a folded track row: the name and a small meter.
+    static let collapsedRow: CGFloat = 20
+
     var automationCollapsed: Set<TrackID> = [] {
         didSet { if automationCollapsed != oldValue { dirty = true; scheduleSave() } }
     }
@@ -1093,11 +1106,12 @@ final class AppModel {
 
     /// The clip rows the user made taller or shorter at the bottom edge of a track header; the rest keep `clipRow`.
     var laneHeights: [TrackID: CGFloat] = [:]
-    func laneHeight(_ track: Track) -> CGFloat { laneHeights[track.id] ?? Self.clipRow }
+    func laneHeight(_ track: Track) -> CGFloat { isCollapsed(track) ? Self.collapsedRow : laneHeights[track.id] ?? Self.clipRow }
     func setLaneHeight(_ track: TrackID, _ height: CGFloat) { laneHeights[track] = min(320, max(44, height.rounded())) }
 
     /// The first shown lane lies in the track row; only the lanes after it take rows of their own.
-    func rowHeight(_ track: Track) -> CGFloat { laneHeight(track) + CGFloat(max(0, shownLanes(track).count - 1)) * Self.automationRow }
+    func rowHeight(_ track: Track) -> CGFloat {
+        isCollapsed(track) ? Self.collapsedRow : laneHeight(track) + CGFloat(max(0, shownLanes(track).count - 1)) * Self.automationRow }
 
     /// Automation mode: the first lane's curve over a track's clips takes the clicks there.
     var automationEdit = false
@@ -1158,7 +1172,7 @@ final class AppModel {
 
     /// Lanes shown for a track: none while the track is collapsed.
     func shownLanes(_ track: Track) -> [ParameterAddress] {
-        automationCollapsed.contains(track.id) ? [] : laneList(track)
+        automationCollapsed.contains(track.id) || isCollapsed(track) ? [] : laneList(track)
     }
 
     func isLaneShown(_ track: Track, _ address: ParameterAddress) -> Bool { shownLanes(track).contains(address) }
@@ -2998,11 +3012,13 @@ final class AppModel {
         restoreSessionState()
         var lanes: [TrackID: [ParameterAddress]] = [:]
         var folded: Set<TrackID> = []
+        var trackFolds: [TrackID: Bool] = [:]
         var foldedCards: Set<DeviceID> = []
         var hiddenPanels: Set<String> = []
         for t in new.allTracks {
             if let list = t.automationLanes, !list.isEmpty { lanes[t.id] = list }
             if t.automationFolded == true { folded.insert(t.id) }
+            if let c = t.collapsed { trackFolds[t.id] = c }
             for d in t.allDevices where d.folded == true { foldedCards.insert(d.id) }
             for d in t.allDevices where d.rack != nil {
                 if d.rack?.showsMacros == false { hiddenPanels.insert("\(d.id):macros") }
@@ -3011,6 +3027,7 @@ final class AppModel {
         }
         automationShown = lanes
         automationCollapsed = folded
+        trackFold = trackFolds
         foldedDevices = foldedCards
         hiddenRackPanels = hiddenPanels
         shownChains = [:]
@@ -3030,6 +3047,7 @@ final class AppModel {
             let lanes = laneList(t)
             t.automationLanes = lanes.isEmpty ? nil : lanes
             t.automationFolded = !lanes.isEmpty && automationCollapsed.contains(t.id) ? true : nil
+            t.collapsed = trackFold[t.id]
             for id in t.allDevices.map(\.id) {
                 try? t.withDevice(id) { d in
                     d.folded = foldedDevices.contains(d.id) ? true : nil

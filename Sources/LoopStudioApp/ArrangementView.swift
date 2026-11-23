@@ -756,6 +756,26 @@ private struct ArrangementClip: View {
             // The header strip in the clip colour, like Live's: it is the grip of the clip.
             UnevenRoundedRectangle(topLeadingRadius: Theme.radius, topTrailingRadius: Theme.radius)
                 .fill(tint.opacity(selected ? 0.95 : 0.7)).frame(height: Self.headerHeight)
+            if case .midi(let m) = clip {
+                // Where a looped clip starts its cycle again: a faint line in the header, as in Live.
+                let p = Self.preview(m, start: shownStart, end: shownEnd)
+                if p.loop, p.cycle < p.length {
+                    let ppt = model.pixelsPerBar / Double(model.barTicks)
+                    Canvas { ctx, size in
+                        let cycle = p.cycle.rawValue
+                        var t = cycle - p.loopPhase.rawValue
+                        if t == cycle && p.loopPhase.rawValue != 0 { t = 0 }
+                        var last = -CGFloat.infinity
+                        while t < p.length.rawValue {
+                            let x = (CGFloat(Double(t) * ppt)).rounded() + 0.5
+                            // Zoomed far out the lines would fill the header: keep at least 4 points between them.
+                            if t > 0, x - last >= 4 { ctx.fill(Path(CGRect(x: x - 0.5, y: 2, width: 1, height: size.height - 4)), with: .color(Theme.onTint.opacity(0.35))); last = x }
+                            t += cycle
+                        }
+                    }
+                    .frame(width: w, height: Self.headerHeight).allowsHitTesting(false)
+                }
+            }
             if case .audio(let a) = clip, let peaks = model.waveforms[a.asset], let asset = model.project.asset(a.asset) {
                 // Drawn through the clip's warp mapping, so a warped clip keeps its beats where they sound at any
                 // tempo. A looping clip dragged out past the file start shows the end of the file there.

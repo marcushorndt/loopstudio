@@ -99,8 +99,9 @@ seed picks the key, the mode, the chords and the bell, so a new piece needs only
 (sustain, mod wheel, pitch bend, pressure, program) with ramps or steps, a draw mode (B) that draws
 notes and automation steps, band marking, arrow keys that move notes on the grid, grooves that
 swing a clip without moving its notes, quantize with an amount, humanize. The computer keyboard
-plays notes (M). Option and a drag copies notes, Command and a drag skips the grid, Control and a
-drag changes the velocity. After a box drag, ⌘D copies the whole time of the box, on the grid: mark
+plays notes (M). Option and a drag copies notes. As in Live, the order of Command and the drag
+counts: Command first, then a drag up or down, changes the velocity; a drag first, then Command,
+moves the note off the grid. Control and a drag changes the velocity too. After a box drag, ⌘D copies the whole time of the box, on the grid: mark
 about one bar around one note on 1, and each ⌘D adds one bar with one note on 1.
 
 **Built-in devices.** Effects: Utility, Auto Filter, Tone EQ, EQ One to EQ Eight, Delay, Tape Echo, Overdrive,

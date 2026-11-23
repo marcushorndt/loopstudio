@@ -71,8 +71,10 @@ enum ControlLane: Hashable {
 /// Double-click an empty cell to add a note, click a note to select it, drag it to move it, drag an edge
 /// to change its length, double-click it to delete it. A drag on empty space marks the notes in a rectangle;
 /// ⌘D then copies the whole time of the box (on the grid), not only the span of its notes.
-/// Option and a drag copies the notes; Command and a drag (a move or an edge) skips the grid, or snaps when
-/// snap is off; Control and a drag changes the velocity. Shift-click and Command-click mark one more note.
+/// Option and a drag copies the notes. The order of Command and the drag counts, as in Live: Command held
+/// when the drag starts changes the velocity (up and down); Command pressed while a note already moves takes
+/// it off the grid in every direction (onto it when snap is off). Control and a drag changes the velocity too.
+/// An edge drag with Command skips the grid. Shift-click and Command-click mark one more note.
 /// The pen (B) draws with a click or a drag. The grid follows the zoom; snap (⌘4) can be off.
 /// A looped clip shows and edits one cycle (`MIDIClip.editSpan`); the loop bar sets the cycle.
 struct PianoRoll: View {
@@ -1091,10 +1093,10 @@ private struct NoteView: View {
                         if dragMode == nil {
                             let flags = NSEvent.modifierFlags
                             invert = false
-                            if flags.contains(.control) {
-                                // Control at the start: the note stays, the drag up or down changes the velocity.
-                                // Command is the grid key: a Command drag moves the note off the grid (or onto it
-                                // when snap is off), and a Command click without a drag only marks the note.
+                            if flags.contains(.command) || flags.contains(.control) {
+                                // Command (or Control) held when the drag starts: the note stays, the drag up or
+                                // down changes the velocity, as in Live. Command pressed later, while the note
+                                // moves, is the grid key (below). A Command click without a drag marks the note.
                                 let group = selected && model.selectedNotes.count > 1 ? clip.notes.filter { model.selectedNotes.contains($0) } : [note]
                                 dragMode = .velocity(targets: group, start: group.map(\.velocity))
                             } else {
@@ -1108,7 +1110,7 @@ private struct NoteView: View {
                             return
                         }
                         // The keys count while the drag runs too: Option pressed later copies, Command pressed
-                        // later switches the grid, and releasing them switches back.
+                        // later takes the move off the grid (time and pitch alike), releasing them switches back.
                         let flags = NSEvent.modifierFlags
                         invert = flags.contains(.command)
                         dragMode = flags.contains(.option) ? .copy : .move
@@ -1152,7 +1154,7 @@ private struct NoteView: View {
                 model.attachment(notes: group ? clip.notes.filter { model.selectedNotes.contains($0) } : [note], clip: clip)
             }
             Divider()
-            Text("Drag: move · Option drag: copy · Command drag: the other grid · Control drag up/down: velocity · 0: deactivate").font(.caption)
+            Text("Drag: move · Option drag: copy · Command, then drag up/down: velocity · drag, then Command: off the grid · 0: deactivate").font(.caption)
         }
     }
 

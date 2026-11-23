@@ -711,16 +711,16 @@ private struct ArrangementClip: View {
     /// The range start, snapped once with the Command key as it was at the press.
     @State private var markStart: Tick?
 
-    /// The earliest start of the left edge: the first sample of an audio file, else the timeline start, and
-    /// never over the end of the clip before it. A looping audio clip goes round its file, so it can start anywhere.
+    /// The earliest start of the left edge: the first sample of an audio file, else the timeline start. A looping
+    /// audio clip goes round its file, so it can start anywhere. The edge may run over the clip before: at the
+    /// drop the clip wins and cuts that one away, as a moved clip does.
     private var earliestStart: Tick {
-        let neighbour = track.edgeLimits(of: clip.id).earliest
-        if case .audio(let a) = clip, !a.loop || model.sourceTicks(of: a) == nil { return max(neighbour, clip.start - a.offset) }
-        return neighbour
+        if case .audio(let a) = clip, !a.loop || model.sourceTicks(of: a) == nil { return max(0, clip.start - a.offset) }
+        return 0
     }
 
     /// The left edge position for a drag of `dx` points: snapped (Command skips the grid), and stopped at
-    /// the file start, the clip before, and one grid step before the end.
+    /// the file start and one grid step before the end.
     private func trimTarget(_ dx: CGFloat) -> Tick {
         let end = clip.start + clip.length
         let wanted = model.snap(xTick(tickX(clip.start, model) + dx, model), alt: NSEvent.modifierFlags.contains(.command))
@@ -728,12 +728,11 @@ private struct ArrangementClip: View {
         return min(max(wanted, earliestStart), latest)
     }
 
-    /// The right edge position for a drag of `dx` points: snapped (Command skips the grid), after the start,
-    /// and stopped at the start of the next clip.
+    /// The right edge position for a drag of `dx` points: snapped (Command skips the grid) and after the start.
+    /// It may run over the next clip: at the drop this clip wins and cuts that one away.
     private func resizeTarget(_ dx: CGFloat) -> Tick {
         let end = model.snap(xTick(tickX(clip.start + clip.length, model) + dx, model), alt: NSEvent.modifierFlags.contains(.command))
-        let latest = track.edgeLimits(of: clip.id).latest
-        return min(max(end, clip.start + Tick(1)), latest ?? end)
+        return max(end, clip.start + Tick(1))
     }
 
     /// A MIDI clip as it will be after the edges move to `start` and `end`, for drawing during the drag.
@@ -933,7 +932,7 @@ private struct ArrangementClip: View {
                         else { model.status = "The clip cannot start there" }
                     })
                 .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                .hint("Drag to trim the start. The sound stays in place; a looped MIDI clip runs its loop on to the left. The edge stops at the clip before. Command skips the grid.")
+                .hint("Drag to trim the start. The sound stays in place; a looped MIDI clip runs its loop on to the left. The edge may run over the clip before: at the release this clip cuts it away. Command skips the grid.")
             }
         }
         .overlay(alignment: .trailing) {
@@ -948,7 +947,7 @@ private struct ArrangementClip: View {
                         model.apply(.placeClip(track: track.id, clip: resized))
                     })
                 .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                .hint("Drag to set the end. A looped MIDI clip repeats its loop. The edge stops at the next clip. Command skips the grid.")
+                .hint("Drag to set the end. A looped MIDI clip repeats its loop. The edge may run over the next clip: at the release this clip cuts it away. Command skips the grid.")
             }
         }
         .offset(x: x + trim + shown.width, y: 3 + shown.height)

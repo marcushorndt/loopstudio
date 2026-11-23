@@ -59,7 +59,7 @@ clip plays its notes once and keeps its start and length. A split, a copy or a C
 
 Clips on one track never overlap. A new clip fills only free space: it ends at two bars or at the next
 clip. A clip that you move, copy, paste or drop wins: the part of another clip that it covers is cut
-away, and what is left of that clip still sounds at the same time. An edge stops at the next clip.
+away, and what is left of that clip still sounds at the same time. An edge dragged over the next clip wins the same way: at the release it cuts that clip away.
 Option at the drop copies a clip. As in Live, Command held before a header drag copies too, and
 Command pressed during a drag skips the grid. With a time range marked, a drag on the header of a
 clip in the range moves the marked part of every marked track, with its automation, and leaves a

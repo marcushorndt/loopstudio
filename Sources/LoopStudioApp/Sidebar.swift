@@ -226,7 +226,10 @@ struct UnitList: View {
                 if !loaded { ProgressView().controlSize(.small) }
                 // An instrument is a Music Device (aumu); everything else goes to the effects list.
                 let wantInstruments = match == "instrument"
-                let shown = units.filter { $0.identifier.hasPrefix("aumu") == wantInstruments && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) }
+                // Sorted by maker, then name, so a maker's plugins stand together; the search finds the maker too.
+                let shown = units.filter { $0.identifier.hasPrefix("aumu") == wantInstruments
+                        && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.manufacturer.localizedCaseInsensitiveContains(search)) }
+                    .sorted { ($0.manufacturer.lowercased(), $0.name.lowercased()) < ($1.manufacturer.lowercased(), $1.name.lowercased()) }
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, unit in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(unit.name).lineLimit(1)

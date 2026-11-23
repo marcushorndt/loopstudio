@@ -700,6 +700,8 @@ private struct ArrangementClip: View {
     let trackIndex: Int
     let trackCount: Int
     @State private var drag: CGSize = .zero
+    /// Command at the start of a header drag copies, as in Live; pressed later it skips the grid. `nil`: no drag.
+    @State private var commandAtStart: Bool?
     /// While the left edge is dragged: the new start, snapped and kept within the file. The content stays in place.
     @State private var trimStart: Tick?
     /// While the right edge is dragged: the new end, snapped.
@@ -749,9 +751,25 @@ private struct ArrangementClip: View {
     /// number of track rows it moves.
     private func moveTarget(_ t: CGSize) -> (start: Tick, shift: Int) {
         let flags = NSEvent.modifierFlags
-        let start = model.snap(xTick(tickX(clip.start, model) + t.width, model), alt: flags.contains(.command))
+        let start = model.snap(xTick(tickX(clip.start, model) + t.width, model), alt: flags.contains(.command) && commandAtStart != true)
         let shift = model.rowIndex(atY: model.rowTop(trackIndex) + model.laneHeight(track) / 2 + t.height) - trackIndex
         return (start, shift)
+    }
+
+    /// The marked range this clip's header drags: the range covers the clip's track and part of the clip.
+    private var draggedRange: RangeSelection? {
+        guard let r = model.rangeSelection, r.end > r.start, r.tracks.contains(track.id),
+              clip.start < r.end, clip.start + clip.length > r.start else { return nil }
+        return r
+    }
+
+    /// Where a header drag puts the marked range: its start on the grid (Command pressed during the drag skips
+    /// it) and the rows it moves.
+    private func rangeTarget(_ r: RangeSelection, _ t: CGSize) -> (delta: Int64, shift: Int) {
+        let flags = NSEvent.modifierFlags
+        let start = model.snap(xTick(tickX(r.start, model) + t.width, model), alt: flags.contains(.command) && commandAtStart != true)
+        let shift = model.rowIndex(atY: model.rowTop(trackIndex) + model.laneHeight(track) / 2 + t.height) - trackIndex
+        return (start.rawValue - r.start.rawValue, shift)
     }
 
     private var shown: CGSize { drag != .zero ? drag : (model.selectedClips.contains(clip.id) ? model.groupDrag : .zero) }
@@ -832,6 +850,18 @@ private struct ArrangementClip: View {
                 // shows where it will land: on the grid and on a track row.
                 .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
                     .onChanged { g in
+                        if commandAtStart == nil { commandAtStart = NSEvent.modifierFlags.contains(.command) }
+                        // A marked range over this clip: the header drags the range, not the whole clip.
+                        if let r = draggedRange {
+                            let t = rangeTarget(r, g.translation)
+                            let tracks = model.orderedTracks
+                            let rows = tracks.indices.filter { r.tracks.contains(tracks[$0].id) }
+                            let shift = min(max(t.shift, -(rows.first ?? 0)), tracks.count - 1 - (rows.last ?? 0))
+                            let start = Tick(max(0, r.start.rawValue + t.delta))
+                            model.rangeDrag = RangeSelection(start: start, end: start + (r.end - r.start),
+                                                             tracks: Set(rows.map { tracks[$0 + shift].id }))
+                            return
+                        }
                         if !model.selectedClips.contains(clip.id) { model.select(clip: clip.id, extend: false) }
                         let target = moveTarget(g.translation)
                         let rows = model.arrangementTracks.count
@@ -842,14 +872,22 @@ private struct ArrangementClip: View {
                         model.groupDrag = moved
                     }
                     .onEnded { g in
+                        // Option at the drop copies; so does Command held from the start of the drag, as in Live.
+                        let copy = NSEvent.modifierFlags.contains(.option) || commandAtStart == true
+                        defer { commandAtStart = nil }
+                        if let r = draggedRange {
+                            model.rangeDrag = nil
+                            let t = rangeTarget(r, g.translation)
+                            model.moveRange(r, delta: t.delta, trackShift: t.shift, copy: copy)
+                            return
+                        }
                         drag = .zero
                         model.groupDrag = .zero
                         let target = moveTarget(g.translation)
-                        // Option held at the drop: the clips stay, copies land there (as in every program).
                         model.moveClips(Array(model.selectedClips.union([clip.id])), deltaTicks: target.start.rawValue - clip.start.rawValue,
-                                        trackShift: target.shift, copy: NSEvent.modifierFlags.contains(.option))
+                                        trackShift: target.shift, copy: copy)
                     })
-                .hint("Header: click to mark the clip (while stopped, the playhead goes to its start), drag to move it. Option at the drop copies it. Command skips the grid. A clip placed over another cuts that one away.")
+                .hint("Header: click to mark the clip (while stopped, the playhead goes to its start), drag to move it. With a range marked over the clip, the drag moves the marked part of every marked track. Command held before the drag, or Option at the drop, copies; Command pressed during the drag skips the grid. A clip placed over another cuts that one away.")
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(.clear).frame(height: max(0, model.laneHeight(track) - 6 - Self.headerHeight)).contentShape(Rectangle())
@@ -1059,6 +1097,18 @@ private struct SelectionOverlay: View {
     let tracks: [Track]
 
     var body: some View {
+        // Where a dragged range will land: an outline on each row it reaches.
+        if let d = model.rangeDrag {
+            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                if d.tracks.contains(track.id) {
+                    Rectangle().fill(Theme.accent.opacity(0.10))
+                        .overlay(Rectangle().stroke(Theme.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                        .frame(width: max(1, tickX(d.end, model) - tickX(d.start, model)), height: model.rowHeight(track))
+                        .offset(x: tickX(d.start, model), y: model.rowTop(index))
+                        .allowsHitTesting(false)
+                }
+            }
+        }
         if let r = model.rangeSelection {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                 if r.tracks.contains(track.id) {

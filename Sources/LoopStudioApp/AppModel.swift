@@ -204,6 +204,8 @@ final class AppModel {
     var rangeSelection: RangeSelection?
     /// The fixed end of a range marked with Shift and the arrow keys.
     var rangeAnchor: Tick?
+    /// While a clip header drags a marked range: where the range will land. Drawn as an outline.
+    var rangeDrag: RangeSelection?
     var clipboard: [ClipboardItem] = []
     /// A device copied from its card (⌘C with the card marked). Paste puts a copy on the selected track.
     /// The last copy wins: a copied device clears the clip clipboard and the other way round.

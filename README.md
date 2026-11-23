@@ -60,7 +60,10 @@ clip plays its notes once and keeps its start and length. A split, a copy or a C
 Clips on one track never overlap. A new clip fills only free space: it ends at two bars or at the next
 clip. A clip that you move, copy, paste or drop wins: the part of another clip that it covers is cut
 away, and what is left of that clip still sounds at the same time. An edge stops at the next clip.
-Option at the drop copies a clip; Command skips the grid for every drag in the arrangement.
+Option at the drop copies a clip. As in Live, Command held before a header drag copies too, and
+Command pressed during a drag skips the grid. With a time range marked, a drag on the header of a
+clip in the range moves the marked part of every marked track, with its automation, and leaves a
+gap; ⌘D copies the range right after itself. With nothing marked, a header drag moves the clip.
 
 **Audio clips.** Warping with warp markers in six modes: Beats (cut at the transients or on a note
 grid, with loop and envelope settings), Tones (aligned grains), Texture (loose grains with Flux),

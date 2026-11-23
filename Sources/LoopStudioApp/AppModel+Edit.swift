@@ -33,7 +33,7 @@ extension AppModel {
         case .deleteTime: rangeSelection != nil
             || selectedScene != nil || selectedDevice != nil
         case .cut, .copy: !selectedClips.isEmpty || selectedClip != nil || deviceFocused
-        case .duplicate: automationMarking != nil || !selectedClips.isEmpty || selectedClip != nil || !selectedNotes.isEmpty || selectedScene != nil || (trackFocused && selectedTrack != nil) || deviceFocused
+        case .duplicate: automationMarking != nil || rangeSelection != nil || !selectedClips.isEmpty || selectedClip != nil || !selectedNotes.isEmpty || selectedScene != nil || (trackFocused && selectedTrack != nil) || deviceFocused
         case .paste: !clipboard.isEmpty || !noteClipboard.isEmpty || deviceClipboard != nil
         case .backToArrangement, .captureSession: arrangementOverridden
         case .renameTrack: selectedTrack != nil || selectedClip != nil || deviceFocused
@@ -73,6 +73,7 @@ extension AppModel {
             else if noteEditorFocus && detailTab == .clip && clipPage == .notes { status = "Mark notes to copy them." }
             else if let id = selectedDevice, let (track, _) = deviceLocation(id) { duplicateDevice(track.id, id) }
             else if trackFocused, selectedClips.isEmpty, selectedClip == nil, selectedScene == nil, let t = selectedTrack { duplicateTrack(t) }
+            else if let r = rangeSelection, r.end > r.start, viewMode == .arrangement { duplicateRange(r) }
             else { duplicateSelection() }
         case .deleteSelection: deleteSelected()
         case .deleteTime: deleteTime()
@@ -713,6 +714,75 @@ extension AppModel {
             commands.append(.insertClip(track: track, clip: fresh(rest, start: rest.start - shift)))
         }
         return commands
+    }
+
+    /// The parts of the clips inside a marked range, one piece per clip, cut at the range ends.
+    func rangePieces(_ r: RangeSelection) -> [(track: TrackID, clip: Clip)] {
+        var pieces: [(track: TrackID, clip: Clip)] = []
+        for t in orderedTracks where r.tracks.contains(t.id) {
+            for c in t.clips where c.start < r.end && c.start + c.length > r.start {
+                var piece = c
+                if r.start > c.start, let tail = c.tail(from: r.start - c.start) { piece = tail }
+                if r.end < piece.start + piece.length, let head = piece.endingAt(r.end) { piece = head }
+                pieces.append((t.id, piece))
+            }
+        }
+        return pieces
+    }
+
+    /// Moves (or copies) what a marked range holds, as in Live: the parts of the clips inside it on the marked
+    /// tracks and their automation points, by `delta` ticks and `trackShift` rows. A move leaves a gap where the
+    /// range was; what lands over other clips cuts them away. The marking follows the moved range.
+    func moveRange(_ r: RangeSelection, delta: Int64, trackShift: Int, copy: Bool) {
+        let tracks = orderedTracks
+        let rows = tracks.indices.filter { r.tracks.contains(tracks[$0].id) }
+        guard let low = rows.first, let high = rows.last else { return }
+        // The marked rows move together and stay on the arrangement.
+        let shift = min(max(trackShift, -low), tracks.count - 1 - high)
+        let newStart = Tick(max(0, r.start.rawValue + delta))
+        let d = newStart.rawValue - r.start.rawValue
+        guard copy || d != 0 || shift != 0 else { return }
+        var commands: [Command] = []
+        if !copy {
+            for t in tracks where r.tracks.contains(t.id) {
+                for c in t.clips { commands += removing(from: r.start, to: r.end, in: c, track: t.id) }
+            }
+        }
+        var placed: [ClipID] = []
+        for (trackID, piece) in rangePieces(r) {
+            guard let from = tracks.firstIndex(where: { $0.id == trackID }) else { continue }
+            let to = tracks[from + shift]
+            let moved = fresh(piece, start: piece.start + Tick(d))
+            guard fits(moved, to.kind) else { continue }
+            commands.append(.placeClip(track: to.id, clip: moved))
+            placed.append(moved.id)
+        }
+        // Automation goes with the range when the rows stay: the curves belong to the track's own devices.
+        if shift == 0 {
+            for t in tracks where r.tracks.contains(t.id) {
+                for lane in t.automation {
+                    let inside = lane.points.filter { $0.tick >= r.start && $0.tick < r.end }
+                    guard !inside.isEmpty else { continue }
+                    let target0 = r.start + Tick(d), target1 = r.end + Tick(d)
+                    var points = copy ? lane.points : lane.points.filter { $0.tick < r.start || $0.tick >= r.end }
+                    points.removeAll { $0.tick >= target0 && $0.tick < target1 }
+                    points += inside.map { var p = $0; p.tick = p.tick + Tick(d); return p }
+                    commands.append(.setAutomation(track: t.id, target: lane.target, points: points.sorted { $0.tick < $1.tick }))
+                }
+            }
+        }
+        guard !commands.isEmpty else { return }
+        apply(.batch(commands: commands))
+        let moved = Set(rows.map { tracks[$0 + shift].id })
+        rangeSelection = RangeSelection(start: newStart, end: newStart + (r.end - r.start), tracks: moved)
+        selectedClips = Set(placed)
+        selectedClip = placed.first
+        status = copy ? "Copied the marked range" : "Moved the marked range"
+    }
+
+    /// ⌘D with a range marked: a copy of the range right after it, and the marking moves onto the copy.
+    func duplicateRange(_ r: RangeSelection) {
+        moveRange(r, delta: (r.end - r.start).rawValue, trackShift: 0, copy: true)
     }
 
     /// Delete with a time range marked: the range goes out of the clips on the marked tracks and leaves a gap.

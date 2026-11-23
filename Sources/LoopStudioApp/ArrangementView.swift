@@ -931,7 +931,9 @@ private struct ArrangementClip: View {
                         if let trimmed = clip.trimmingStart(to: start, period: period) { model.apply(.placeClip(track: track.id, clip: trimmed)) }
                         else { model.status = "The clip cannot start there" }
                     })
-                .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                // SwiftUI's pointer style, not a push and pop of NSCursor: from one clip's edge straight onto the
+                // next clip's edge the pop of the old edge came after the push of the new one and took it away.
+                .pointerStyle(.frameResize(position: .leading, directions: [.outward]))
                 .hint("Drag to trim the start. The sound stays in place; a looped MIDI clip runs its loop on to the left. The edge may run over the clip before: at the release this clip cuts it away. Command skips the grid.")
             }
         }
@@ -946,7 +948,7 @@ private struct ArrangementClip: View {
                         guard end != clip.start + clip.length, let resized = clip.endingAt(end) else { return }
                         model.apply(.placeClip(track: track.id, clip: resized))
                     })
-                .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                .pointerStyle(.frameResize(position: .trailing, directions: [.outward]))
                 .hint("Drag to set the end. A looped MIDI clip repeats its loop. The edge may run over the next clip: at the release this clip cuts it away. Command skips the grid.")
             }
         }

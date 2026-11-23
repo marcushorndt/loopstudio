@@ -1216,7 +1216,8 @@ private struct NoteView: View {
                     edgeDragging = false
                     invert = false
                 })
-            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            // A pointer style, not a push and pop: two note edges side by side kept the wrong cursor.
+            .pointerStyle(.columnResize)
     }
 
     private func ticks(_ points: CGFloat) -> Int64 { Int64(Double(points / pxPerBeat) * Double(Tick.perQuarter)) }

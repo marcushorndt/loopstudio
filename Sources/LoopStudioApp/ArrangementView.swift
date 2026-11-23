@@ -665,8 +665,18 @@ private struct Lane: View {
             }
         })
         .contextMenu { LaneMenu(track: track) }
+        // A double-click on a clip opens it in the panel (this gesture takes the double-click from the clip's own
+        // tap); on empty space of a MIDI track it makes a new clip.
         .gesture(SpatialTapGesture(count: 2).onEnded { v in
-            if track.kind == .midi { model.createMIDIClip(track: track.id, at: xTick(v.location.x, model)) }
+            let hit = v.location.y < model.laneHeight(track)
+                ? track.clips.first { tickX($0.start, model) <= v.location.x && v.location.x < tickX($0.start + $0.length, model) } : nil
+            if let clip = hit {
+                model.select(clip: clip.id, extend: false)
+                model.selectedTrack = track.id
+                model.showClip(clip.id, open: true)
+            } else if track.kind == .midi {
+                model.createMIDIClip(track: track.id, at: xTick(v.location.x, model))
+            }
         })
         .onDrop(of: [.fileURL, .text], delegate: LaneDrop(model: model, track: track.id, mark: $dropMark))
         .overlay(alignment: .topLeading) { if let m = dropMark { dropPlaceholder(m) } }
@@ -851,6 +861,11 @@ private struct ArrangementClip: View {
                         defer { markStart = nil }
                         if marking, let start = markStart {
                             model.selectRange(from: start, to: model.snap(bodyTick(g.location.x), alt: alt), tracks: [track.id])
+                        } else if NSApp.currentEvent?.clickCount ?? 1 >= 2 {
+                            // A double-click on the body opens the clip in the panel, as in Live.
+                            model.select(clip: clip.id, extend: false)
+                            model.selectedTrack = track.id
+                            model.showClip(clip.id, open: true)
                         } else {
                             model.selectedTrack = track.id
                             model.seekFromClick(to: model.snap(bodyTick(g.location.x), alt: alt))

@@ -1432,6 +1432,15 @@ final class AppModel {
         }
     }
 
+    /// The clip in the panel's Clip tab. `open`: the panel opens too, on the notes of a MIDI clip or the
+    /// waveform of an audio clip (Live's double-click on a clip).
+    func showClip(_ id: ClipID, open: Bool) {
+        detailTab = .clip
+        guard open else { return }
+        detailOpen = true
+        if clipPage != .content { clipPage = .content }
+    }
+
     func clearSelection() {
         trackFocused = false
         selectedNotes = []

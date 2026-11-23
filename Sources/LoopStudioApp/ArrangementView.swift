@@ -788,6 +788,9 @@ private struct ArrangementClip: View {
                     model.selectedTrack = track.id
                     // The playhead goes to the clip start, so play starts with the clip.
                     if !extend { model.seekFromClick(to: clip.start) }
+                    // Every click shows the clip in the panel, also when it was selected already and the panel
+                    // showed the track; a double-click also opens the panel on the clip's notes or waveform.
+                    if !extend { model.showClip(clip.id, open: NSApp.currentEvent?.clickCount == 2) }
                 }
                 // Measured in the window: the header moves with the drag, and a drag measured in it fed its own
                 // movement back, so the clip flickered and fell behind the pointer. While it is dragged the clip

@@ -11,6 +11,8 @@ struct ArrangementView: View {
     @State private var marquee: CGRect?
     /// The marquee's start, snapped once with the Command key as it was at the press.
     @State private var marqueeStart: Tick?
+    /// Where the marquee drag began, in points: the other edge is the one that follows the pointer.
+    @State private var marqueeX0: CGFloat = 0
     @State private var tracksScroll = ScrollPosition(x: 0)
     @State private var pinnedScroll = ScrollPosition(x: 0)
     @State private var tracksX: CGFloat = 0
@@ -109,16 +111,19 @@ struct ArrangementView: View {
                                     .offset(x: tickX(loop.start, model)).allowsHitTesting(false)
                             }
                             SelectionOverlay(tracks: tracks)
-                            if let m = marquee {
-                                Rectangle().fill(Theme.accent.opacity(0.15)).overlay(Rectangle().stroke(Theme.accent, lineWidth: 1))
-                                    .frame(width: m.width, height: m.height).offset(x: m.minX, y: m.minY).allowsHitTesting(false)
+                            if let m = marquee, let start = marqueeStart, !tracks.isEmpty {
+                                // What the drag will select, not a free rectangle: the grid steps of the time range on
+                                // each track row it covers, and the clips it touches.
+                                MarqueePreview(tracks: tracks, start: start, end: model.snapPointer(xTick(m.minX == marqueeX0 ? m.maxX : m.minX, model)),
+                                               first: model.rowIndex(atY: max(0, m.minY)), last: model.rowIndex(atY: max(0, m.maxY)))
+                                    .allowsHitTesting(false)
                             }
                             Playhead(height: model.rowsHeight)
                         }
                         .frame(width: width, alignment: .topLeading)
                         .gesture(DragGesture(minimumDistance: 5)
                             .onChanged { g in
-                                if marqueeStart == nil { marqueeStart = model.snapPointer(xTick(g.startLocation.x, model)) }
+                                if marqueeStart == nil { marqueeStart = model.snapPointer(xTick(g.startLocation.x, model)); marqueeX0 = g.startLocation.x }
                                 marquee = CGRect(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y),
                                                  width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))
                             }
@@ -999,6 +1004,56 @@ private struct LoopBrace: View {
 }
 
 /// The marked time range, drawn over each marked track.
+/// The marquee while it is dragged: the grid steps it will select on each track row, as faint cells, and a frame
+/// round each clip it touches. The selection itself is made at the release, as before.
+private struct MarqueePreview: View {
+    @Environment(AppModel.self) private var model
+    let tracks: [Track]
+    let start: Tick
+    let end: Tick
+    let first: Int
+    let last: Int
+
+    var body: some View {
+        let a = min(start, end), b = max(max(start, end), min(start, end) + Tick(1))
+        let lo = max(0, min(first, tracks.count - 1)), hi = max(lo, min(last, tracks.count - 1))
+        let ppb = model.pixelsPerBar * Double(Tick.perQuarter) / Double(model.barTicks)
+        let step = max(1, model.gridStep(pxPerBeat: CGFloat(ppb)))
+        Canvas { ctx, _ in
+            for i in lo...hi {
+                let track = tracks[i]
+                let top = model.rowTop(i), h = model.laneHeight(track)
+                let x0 = tickX(a, model), x1 = tickX(b, model)
+                // The range as a whole, faint, so a range finer than the grid still shows.
+                ctx.fill(Path(CGRect(x: x0, y: top + 1, width: max(1, x1 - x0), height: h - 2)), with: .color(Theme.accent.opacity(0.08)))
+                // One cell per grid step, with a gap between cells; too many to tell apart: the range alone.
+                let cells = (b.rawValue - a.rawValue) / step
+                let cellPx = CGFloat(Double(step) * model.pixelsPerBar / Double(model.barTicks))
+                if cells <= 512, cellPx >= 4 {
+                    var t = (a.rawValue / step) * step
+                    while t < b.rawValue {
+                        let c0 = max(t, a.rawValue), c1 = min(t + step, b.rawValue)
+                        let r = CGRect(x: tickX(Tick(c0), model) + 1, y: top + 3, width: max(1, tickX(Tick(c1), model) - tickX(Tick(c0), model) - 2), height: h - 6)
+                        ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(Theme.accent.opacity(0.16)))
+                        t += step
+                    }
+                }
+                // The clips the range touches.
+                for clip in track.clips where clip.start < b && clip.start + clip.length > a {
+                    let r = CGRect(x: tickX(clip.start, model), y: top + 3, width: tickX(clip.length, model), height: h - 6)
+                    ctx.stroke(Path(roundedRect: r, cornerRadius: Theme.radius), with: .color(Theme.accent), lineWidth: 1.5)
+                }
+            }
+            // The range edges, across every row it covers.
+            let yTop = model.rowTop(lo), yBottom = model.rowTop(hi) + model.rowHeight(tracks[hi])
+            for x in [tickX(a, model), tickX(b, model)] {
+                ctx.fill(Path(CGRect(x: x - 0.5, y: yTop, width: 1, height: yBottom - yTop)), with: .color(Theme.accent.opacity(0.9)))
+            }
+        }
+        .frame(width: tickX(max(b, Tick(1)), model) + 4, height: model.rowsHeight, alignment: .topLeading)
+    }
+}
+
 private struct SelectionOverlay: View {
     @Environment(AppModel.self) private var model
     let tracks: [Track]

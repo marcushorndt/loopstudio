@@ -10,6 +10,13 @@ import UniformTypeIdentifiers
 import os
 
 /// A marked time range over one or more tracks in the arrangement.
+struct EdgeDrag: Equatable {
+    var track: TrackID
+    var clip: ClipID
+    var start: Tick
+    var end: Tick
+}
+
 struct RangeSelection: Equatable {
     var start: Tick
     var end: Tick
@@ -206,6 +213,9 @@ final class AppModel {
     var rangeAnchor: Tick?
     /// While a clip header drags a marked range: where the range will land. Drawn as an outline.
     var rangeDrag: RangeSelection?
+    /// While a clip edge is dragged: the clip and the span it will cover, so the clips next to it hide what it
+    /// will cut away and only what stays is drawn.
+    var edgeDrag: EdgeDrag?
     var clipboard: [ClipboardItem] = []
     /// A device copied from its card (⌘C with the card marked). Paste puts a copy on the selected track.
     /// The last copy wins: a copied device clears the clip clipboard and the other way round.

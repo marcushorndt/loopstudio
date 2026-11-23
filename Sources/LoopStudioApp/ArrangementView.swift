@@ -921,11 +921,15 @@ private struct ArrangementClip: View {
             if w >= 24 { Rectangle().fill(.clear).frame(width: 8).contentShape(Rectangle())
                 // Measured in the window, not in the edge itself: the edge moves with the drag, which made it flicker.
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { trimStart = trimTarget($0.translation.width) }
+                    .onChanged {
+                        trimStart = trimTarget($0.translation.width)
+                        model.edgeDrag = EdgeDrag(track: track.id, clip: clip.id, start: trimStart!, end: clip.start + clip.length)
+                    }
                     .onEnded { g in
                         // A clip only shows part of its file. Dragged out past the file start, it stops there.
                         let start = trimTarget(g.translation.width)
                         trimStart = nil
+                        model.edgeDrag = nil
                         guard start != clip.start else { return }
                         let period: Tick? = { if case .audio(let a) = clip { return model.sourceTicks(of: a) }; return nil }()
                         if let trimmed = clip.trimmingStart(to: start, period: period) { model.apply(.placeClip(track: track.id, clip: trimmed)) }
@@ -940,10 +944,14 @@ private struct ArrangementClip: View {
         .overlay(alignment: .trailing) {
             if w >= 24 { Rectangle().fill(.clear).frame(width: 8).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { g in resizeEnd = resizeTarget(g.translation.width) }
+                    .onChanged { g in
+                        resizeEnd = resizeTarget(g.translation.width)
+                        model.edgeDrag = EdgeDrag(track: track.id, clip: clip.id, start: clip.start, end: resizeEnd!)
+                    }
                     .onEnded { g in
                         let end = resizeTarget(g.translation.width)
                         resizeEnd = nil
+                        model.edgeDrag = nil
                         // A looped MIDI clip keeps its cycle, so a longer clip repeats it.
                         guard end != clip.start + clip.length, let resized = clip.endingAt(end) else { return }
                         model.apply(.placeClip(track: track.id, clip: resized))
@@ -952,13 +960,32 @@ private struct ArrangementClip: View {
                 .hint("Drag to set the end. A looped MIDI clip repeats its loop. The edge may run over the next clip: at the release this clip cuts it away. Command skips the grid.")
             }
         }
+        // A neighbour's edge dragged over this clip: the part it will cut away is not drawn, so only the
+        // notes and sound that stay show.
+        .mask(alignment: .leading) { coveredMask(width: w, from: shownStart) }
         .offset(x: x + trim + shown.width, y: 3 + shown.height)
-        .zIndex(shown == .zero ? 0 : 10)
+        .zIndex(shown == .zero && trimStart == nil && resizeEnd == nil ? 0 : 10)
         .contextMenu { ArrangementClipMenu(clip: clip, track: track) }
     }
 
     /// The height of the header strip with the name; the body is the rest.
     static let headerHeight: CGFloat = 16
+
+    /// What of this clip stays visible while another clip's edge on the track covers part of it.
+    @ViewBuilder private func coveredMask(width: CGFloat, from start: Tick) -> some View {
+        if let e = model.edgeDrag, e.track == track.id, e.clip != clip.id,
+           e.start < clip.start + clip.length, e.end > clip.start {
+            let left = max(0, tickX(e.start, model) - tickX(start, model))
+            let right = max(0, tickX(start, model) + width - tickX(e.end, model))
+            ZStack(alignment: .leading) {
+                Rectangle().frame(width: min(width, left))
+                Rectangle().frame(width: min(width, right)).offset(x: width - min(width, right))
+            }
+            .frame(width: width, alignment: .leading)
+        } else {
+            Rectangle()
+        }
+    }
 
     /// The tick under an x in the clip body; a drag may leave the clip to the left or the right.
     private func bodyTick(_ x: CGFloat) -> Tick {

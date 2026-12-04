@@ -27,73 +27,25 @@ struct LevelBar: View {
     }
 }
 
-/// Left and right meters side by side, with a peak line that holds for a moment and a clip light
-/// that stays on once a channel reached 0 dBFS, until it is clicked.
-/// The peak hold and the clip lights of a meter. A class, so the 30 Hz redraw updates it without writing
-/// view state inside `body`.
-private final class MeterMemory {
-    var holdLeft: (Float, Date) = (0, .distantPast)
-    var holdRight: (Float, Date) = (0, .distantPast)
-    var clipped = (false, false)
-
-    func hold(_ h: inout (Float, Date), _ level: Float, _ now: Date) -> Float {
-        if level >= h.0 || now.timeIntervalSince(h.1) > 1.2 { h = (level, now) }
-        return h.0
-    }
-}
-
+/// Left and right meters side by side, with a peak line that holds for a moment and a clip light that stays
+/// on once a channel reached 0 dBFS, until it is clicked.
+///
+/// The bars are Core Animation layers in an AppKit view that reads the levels on its own display link. A
+/// SwiftUI meter in a `TimelineView` changed the view graph 30 times a second, and every change laid out the
+/// whole window: the app used a third of a core while it stood still. Layers that move do not lay out.
 struct StereoMeter: View {
-    let levels: (left: Float, right: Float)
-    var horizontal = false
+    @Environment(AppModel.self) private var model
+    /// The track, or nil for the master.
+    let track: TrackID?
     /// Shows -inf, -12, -6, 0 marks beside the bars (the master).
     var scale = false
-    @State private var memory = MeterMemory()
-    /// Only the clip lights are view state: a click clears them and must redraw.
-    @State private var clipReset = 0
 
     var body: some View {
-        let now = Date()
-        let hl = memory.hold(&memory.holdLeft, levels.left, now), hr = memory.hold(&memory.holdRight, levels.right, now)
-        if levels.left >= 1 { memory.clipped.0 = true }
-        if levels.right >= 1 { memory.clipped.1 = true }
-        let clipped = memory.clipped
-        return HStack(spacing: scale ? 3 : 0) {
-            Group {
-                if horizontal {
-                    VStack(spacing: 1) { bar(levels.left, hl, clipped.0); bar(levels.right, hr, clipped.1) }
-                } else {
-                    HStack(spacing: 1) { bar(levels.left, hl, clipped.0); bar(levels.right, hr, clipped.1) }
-                }
-            }
+        HStack(spacing: scale ? 3 : 0) {
+            MeterLayers(read: { [weak model] in model?.meterLevels(track: track) ?? (0, 0) })
             if scale { marks }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { memory.clipped = (false, false); clipReset += 1 }
-        .id(clipReset)
-        .hint(scale ? "Master level, left and right. The red light stays on after a clip; click to reset it." : "Level, left and right.")
-    }
-
-    private func bar(_ level: Float, _ peak: Float, _ clip: Bool) -> some View {
-        GeometryReader { geo in
-            let p = meterPosition(linear: level), q = meterPosition(linear: peak)
-            ZStack(alignment: horizontal ? .leading : .bottom) {
-                Rectangle().fill(Color.black.opacity(0.5))
-                Rectangle()
-                    .fill(LinearGradient(colors: [.green, .green, .yellow, .red], startPoint: horizontal ? .leading : .bottom,
-                                         endPoint: horizontal ? .trailing : .top))
-                    .frame(width: horizontal ? geo.size.width * p : nil, height: horizontal ? nil : geo.size.height * p)
-                // The peak line.
-                Rectangle().fill(q >= 0.98 ? Color.red : Theme.text.opacity(0.9))
-                    .frame(width: horizontal ? 1.5 : nil, height: horizontal ? nil : 1.5)
-                    .offset(x: horizontal ? geo.size.width * q - 1 : 0, y: horizontal ? 0 : -(geo.size.height * q - 1))
-                if clip {
-                    Rectangle().fill(Color.red)
-                        .frame(width: horizontal ? 4 : nil, height: horizontal ? nil : 4)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: horizontal ? .trailing : .top)
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 1.5))
+        .hint(scale ? "Master level, left and right. The red light stays on after a clip; click to reset it." : "Level, left and right. The red light stays on after a clip; click to reset it.")
     }
 
     /// dB marks along the bar.
@@ -106,6 +58,105 @@ struct StereoMeter: View {
             }
         }
         .frame(width: 16)
+    }}
+
+private struct MeterLayers: NSViewRepresentable {
+    let read: @MainActor () -> (left: Float, right: Float)
+
+    func makeNSView(context: Context) -> MeterView { MeterView(read: read) }
+    func updateNSView(_ view: MeterView, context: Context) { view.read = read }
+}
+
+/// The two bars of a meter. The display link runs only while the view is in a window.
+final class MeterView: NSView {
+    var read: @MainActor () -> (left: Float, right: Float)
+    private let bars = [Bar(), Bar()]
+    private var link: CADisplayLink?
+    /// The last drawn state, in points, so a still meter changes no layer.
+    private var shown: [CGFloat] = [-1, -1, -1, -1]
+    private var hold: [(level: Float, at: TimeInterval)] = [(0, 0), (0, 0)]
+    private var clipped = [false, false]
+
+    private final class Bar {
+        let root = CALayer(), gradient = CAGradientLayer(), mask = CALayer(), peak = CALayer(), clip = CALayer()
+        init() {
+            root.backgroundColor = NSColor.black.withAlphaComponent(0.5).cgColor
+            root.cornerRadius = 1.5
+            root.masksToBounds = true
+            gradient.colors = [NSColor.systemGreen, .systemGreen, .systemYellow, .systemRed].map(\.cgColor)
+            gradient.startPoint = CGPoint(x: 0.5, y: 0)
+            gradient.endPoint = CGPoint(x: 0.5, y: 1)
+            mask.backgroundColor = NSColor.black.cgColor
+            gradient.mask = mask
+            clip.backgroundColor = NSColor.systemRed.cgColor
+            clip.isHidden = true
+            [gradient, peak, clip].forEach(root.addSublayer)
+        }
+    }
+
+    init(read: @escaping @MainActor () -> (left: Float, right: Float)) {
+        self.read = read
+        super.init(frame: .zero)
+        wantsLayer = true
+        bars.forEach { layer?.addSublayer($0.root) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        link?.invalidate()
+        link = nil
+        guard window != nil else { return }
+        let l = displayLink(target: self, selector: #selector(tick))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    override func layout() {
+        super.layout()
+        let w = max(1, (bounds.width - 1) / 2)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (i, bar) in bars.enumerated() {
+            bar.root.frame = CGRect(x: CGFloat(i) * (w + 1), y: 0, width: w, height: bounds.height)
+            bar.gradient.frame = bar.root.bounds
+            bar.clip.frame = CGRect(x: 0, y: bounds.height - 4, width: w, height: 4)
+        }
+        CATransaction.commit()
+        shown = [-1, -1, -1, -1]
+        tick()
+    }
+
+    /// A click clears the clip lights.
+    override func mouseDown(with event: NSEvent) {
+        clipped = [false, false]
+        bars.forEach { $0.clip.isHidden = true }
+    }
+
+    @objc private func tick() {
+        let levels = MainActor.assumeIsolated { read() }
+        let now = ProcessInfo.processInfo.systemUptime
+        let h = bounds.height
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (i, level) in [levels.left, levels.right].enumerated() {
+            if level >= hold[i].level || now - hold[i].at > 1.2 { hold[i] = (level, now) }
+            let bar = bars[i], w = bar.root.bounds.width
+            let fill = (h * meterPosition(linear: level)).rounded()
+            let peak = (h * meterPosition(linear: hold[i].level)).rounded()
+            if fill != shown[2 * i] {
+                bar.mask.frame = CGRect(x: 0, y: 0, width: w, height: fill)
+                shown[2 * i] = fill
+            }
+            if peak != shown[2 * i + 1] {
+                bar.peak.frame = CGRect(x: 0, y: max(0, peak - 1.5), width: w, height: 1.5)
+                bar.peak.backgroundColor = (peak >= h * 0.98 ? NSColor.systemRed : NSColor(Theme.text).withAlphaComponent(0.9)).cgColor
+                bar.peak.isHidden = peak <= 0
+                shown[2 * i + 1] = peak
+            }
+            if level >= 1, !clipped[i] { clipped[i] = true; bar.clip.isHidden = false }
+        }
+        CATransaction.commit()
     }
 }
 
@@ -219,10 +270,8 @@ struct MixerStrip: View {
                     .frame(width: 44, height: 100)
                     .hint("\(track.name) volume: \(track.volumeDb <= -90 ? "-inf" : String(format: "%.1f dB", track.volumeDb)). Drag; double-click sets 0 dB.")
                     .midiLearnable(.volume(track.id))
-                TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                    StereoMeter(levels: model.meterLevels(track: isMaster ? nil : track.id), scale: isMaster)
-                        .frame(width: isMaster ? 30 : 11, height: 100)
-                }
+                StereoMeter(track: isMaster ? nil : track.id, scale: isMaster)
+                    .frame(width: isMaster ? 30 : 11, height: 100)
             }
 
             Text(track.volumeDb <= -90 ? "-inf" : String(format: "%.1f dB", track.volumeDb))

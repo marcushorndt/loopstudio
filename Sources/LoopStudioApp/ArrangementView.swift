@@ -295,10 +295,8 @@ private struct ArrangementHeader: View {
                 .simultaneousGesture(TapGesture(count: 2).onEnded { model.openTrackInspector(track.id) })
             Spacer(minLength: 2)
             if track.mute { Text("M").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.accent) }
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                StereoMeter(levels: model.meterLevels(track: track.kind == .master ? nil : track.id))
-                    .frame(width: 7, height: AppModel.collapsedRow - 8)
-            }
+            StereoMeter(track: track.kind == .master ? nil : track.id)
+                .frame(width: 7, height: AppModel.collapsedRow - 8)
             // The same place as the meter of the open header: 6 points of padding and 2 more.
             .padding(.trailing, 8)
         }
@@ -346,10 +344,8 @@ private struct ArrangementHeader: View {
             }
             Spacer()
             // The track's level, left and right, as in Live's track header: post fader, with a peak hold.
-            TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                StereoMeter(levels: model.meterLevels(track: track.kind == .master ? nil : track.id))
-                    .frame(width: 7, height: max(14, model.laneHeight(track) - 30)) // above the automation chevron
-            }
+            StereoMeter(track: track.kind == .master ? nil : track.id)
+                .frame(width: 7, height: max(14, model.laneHeight(track) - 30)) // above the automation chevron
             .padding(.trailing, 2)
         }
         .padding(6).frame(height: model.laneHeight(track), alignment: .top)

@@ -292,7 +292,8 @@ struct TransportBar: View {
 
     /// "EXT": the transport follows a MIDI clock. Lit while the clock's beats come in, like Live's EXT button.
     private var externalClockLight: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        // No clock, no beats: the light stays dim and the timeline rests.
+        TimelineView(.animation(minimumInterval: 0.5, paused: model.externalClock == nil)) { context in
             let clock = model.externalClock
             let live = clock.map { context.date.timeIntervalSince($0.lastBeat) < 1.5 } ?? false
             let tint = live ? (clock?.running == true ? Theme.play : Theme.accent) : Theme.dim

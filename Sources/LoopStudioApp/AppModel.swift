@@ -216,6 +216,27 @@ final class AppModel {
     /// While a clip edge is dragged: the clip and the span it will cover, so the clips next to it hide what it
     /// will cut away and only what stays is drawn.
     var edgeDrag: EdgeDrag?
+    /// The watchdog of the arrangement lanes (`LaneWatchdog`): the visible lanes in window points, and the last
+    /// time a lane gesture answered a click.
+    @ObservationIgnored var laneRect: CGRect = .zero
+    @ObservationIgnored var laneHeartbeat: TimeInterval = 0
+    /// Goes up to build the lanes and their gestures again.
+    private(set) var laneEpoch = 0
+    /// How often a click in the lanes found no gesture and the lanes were built again. `ui_state` shows it.
+    private(set) var laneResets = 0
+
+    func laneAnswered() { laneHeartbeat = ProcessInfo.processInfo.systemUptime }
+
+    /// A click in the lanes reached no gesture: the lanes are stuck. Building them again frees them; the drag
+    /// state that a lost gesture left behind goes too.
+    func resetLanes() {
+        laneResets += 1
+        laneEpoch += 1
+        rangeDrag = nil
+        edgeDrag = nil
+        groupDrag = .zero
+        status = "The tracks did not take the click. They are reset; click again."
+    }
     var clipboard: [ClipboardItem] = []
     /// A device copied from its card (⌘C with the card marked). Paste puts a copy on the selected track.
     /// The last copy wins: a copied device clears the clip clipboard and the other way round.

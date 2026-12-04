@@ -333,6 +333,7 @@ enum AppTools {
             "bpm": .number(m.bpm),
             "tracks": .array(p.tracks.enumerated().map { trackSummary($0.element, position: $0.offset + 1) }),
         ]
+        if m.laneResets > 0 { o["laneResets"] = .number(Double(m.laneResets)) }
         if let id = m.selectedTrack, let t = p.track(id) {
             let position = p.tracks.firstIndex { $0.id == id }.map { $0 + 1 }
             var sel = trackSummary(t, position: position).objectValue ?? [:]

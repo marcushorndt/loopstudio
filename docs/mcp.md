@@ -60,7 +60,7 @@ To open a project at start, add `"--project", "/path/to/MyProject.loopstudio"` t
 | `app_status` | reads | App only: transport, position, tempo, open project, selection, session clips that play, Link peers, status line. |
 | `transport` | changes | App only: `play`, `stop`, `pause`, `continue`, `seek` (with `tick`). |
 | `launch` | changes | App only: start a slot (`track` + `slot`), a `scene`, or stop clips (`stopTrack`, `stopAll`). |
-| `ui_state` | reads | App only: the screen in its own words: view, selected track with its devices (knobs, values; a playing Audio Unit with its values now), slots, the marked device, selected clips, the open panel. |
+| `ui_state` | reads | App only: the screen in its own words: view, selected track with its devices (knobs, values; a playing Audio Unit with its values now), slots, the marked device, selected clips, the open panel. `laneResets` appears when the arrangement lanes missed a click and were built again. |
 | `patch_read` | reads | The text of a Patch device (the programmable built-in device, `docs/scripting.md`), its knobs and op count, or its compile error. |
 | `patch_check` | reads | Compiles a patch text without placing it: the knobs, or the error with its line. The tool description holds the language in short. |
 | `patch_write` | changes | Compiles a text (or a graph document) and, when it is good, puts it on a Patch device and names the device after it. The sound keeps playing; delay lines carry over. |

@@ -23,6 +23,10 @@ struct ArrangementView: View {
     @State private var rulerX: CGFloat = 0
     /// The visible width of the timeline, for the zoom-out limit.
     @State private var viewWidth: CGFloat = 1_000
+    /// The lanes' content and the visible part of their scroll view, in window points: the watchdog needs both.
+    @State private var laneContent: CGRect = .zero
+    @State private var laneVisible: CGRect = .zero
+    @State private var watchdog = LaneWatchdog()
 
     var body: some View {
         let tracks = model.arrangementTracks
@@ -123,6 +127,7 @@ struct ArrangementView: View {
                         .frame(width: width, alignment: .topLeading)
                         .gesture(DragGesture(minimumDistance: 5)
                             .onChanged { g in
+                                model.laneAnswered()
                                 if marqueeStart == nil { marqueeStart = model.snapPointer(xTick(g.startLocation.x, model)); marqueeX0 = g.startLocation.x }
                                 marquee = CGRect(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y),
                                                  width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))
@@ -151,8 +156,19 @@ struct ArrangementView: View {
                                 tracksScroll.scrollTo(x: max(0, x - (p.x - p.scroll)))
                             }
                             .onEnded { _ in pinch = nil })
+                        // A new identity builds the lanes and all their gestures again: the watchdog does it when a
+                        // click in the lanes reached no gesture.
+                        .id(model.laneEpoch)
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { r in
+                            laneContent = r
+                            model.laneRect = r.intersection(laneVisible)
+                        }
                     }
                     .scrollPosition($tracksScroll)
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { r in
+                        laneVisible = r
+                        model.laneRect = laneContent.intersection(r)
+                    }
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.containerSize.width }) { _, w in
                         if w > 0 { viewWidth = w }
                     }
@@ -204,6 +220,8 @@ struct ArrangementView: View {
             .background(Theme.panel)
         }
         .background(Theme.background)
+        .onAppear { watchdog.install(model) }
+        .onDisappear { watchdog.remove() }
     }
 
     /// The end of the last clip, in bars.
@@ -660,6 +678,7 @@ private struct Lane: View {
         // there, or starts there later while stopped. Simultaneous, so the double click of a MIDI track and
         // the marquee of the view above do not hold it back; a click on a clip is the clip's and is skipped here.
         .simultaneousGesture(SpatialTapGesture().onEnded { v in
+            model.laneAnswered()
             let onClip = v.location.y < model.laneHeight(track)
                 && track.clips.contains { tickX($0.start, model) <= v.location.x && v.location.x < tickX($0.start + $0.length, model) }
             guard !onClip else { return }
@@ -673,6 +692,7 @@ private struct Lane: View {
         // A double-click on a clip opens it in the panel (this gesture takes the double-click from the clip's own
         // tap); on empty space of a MIDI track it makes a new clip.
         .gesture(SpatialTapGesture(count: 2).onEnded { v in
+            model.laneAnswered()
             let hit = v.location.y < model.laneHeight(track)
                 ? track.clips.first { tickX($0.start, model) <= v.location.x && v.location.x < tickX($0.start + $0.length, model) } : nil
             if let clip = hit {
@@ -835,6 +855,7 @@ private struct ArrangementClip: View {
         .overlay(alignment: .top) {
             Rectangle().fill(.clear).frame(height: Self.headerHeight).contentShape(Rectangle())
                 .onTapGesture {
+                    model.laneAnswered()
                     let extend = NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
                     model.select(clip: clip.id, extend: extend)
                     model.selectedTrack = track.id
@@ -849,6 +870,7 @@ private struct ArrangementClip: View {
                 // shows where it will land: on the grid and on a track row.
                 .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
                     .onChanged { g in
+                        model.laneAnswered()
                         if commandAtStart == nil { commandAtStart = NSEvent.modifierFlags.contains(.command) }
                         // A marked range over this clip: the header drags the range, not the whole clip.
                         if let r = draggedRange {
@@ -892,6 +914,7 @@ private struct ArrangementClip: View {
             Rectangle().fill(.clear).frame(height: max(0, model.laneHeight(track) - 6 - Self.headerHeight)).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { g in
+                        model.laneAnswered()
                         // Command counts at the press for the start, and at each moment for the end.
                         if markStart == nil { markStart = model.snapPointer(bodyTick(g.startLocation.x)) }
                         guard abs(g.translation.width) > 3, let start = markStart else { return }
@@ -922,6 +945,7 @@ private struct ArrangementClip: View {
                 // Measured in the window, not in the edge itself: the edge moves with the drag, which made it flicker.
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged {
+                        model.laneAnswered()
                         trimStart = trimTarget($0.translation.width)
                         model.edgeDrag = EdgeDrag(track: track.id, clip: clip.id, start: trimStart!, end: clip.start + clip.length)
                     }
@@ -945,6 +969,7 @@ private struct ArrangementClip: View {
             if w >= 24 { Rectangle().fill(.clear).frame(width: 8).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { g in
+                        model.laneAnswered()
                         resizeEnd = resizeTarget(g.translation.width)
                         model.edgeDrag = EdgeDrag(track: track.id, clip: clip.id, start: clip.start, end: resizeEnd!)
                     }
@@ -1484,5 +1509,50 @@ private struct LaneChooser: View {
     private func deviceName(_ target: AutomationTarget) -> String? {
         let parts = target.name.components(separatedBy: " › ").dropFirst().dropLast()
         return parts.isEmpty ? nil : parts.joined(separator: " › ")
+    }
+}
+
+/// Clicks in the arrangement lanes once stopped reaching the lanes after a recording, while the buttons
+/// around them still worked; only a restart freed them. The cause is not found yet. The watchdog notices it:
+/// a plain click in the lanes that no lane gesture answered builds the lanes again, so the next click works,
+/// and `ui_state` counts it as `laneResets`.
+@MainActor final class LaneWatchdog {
+    private var token: Any?
+    private var down: (time: TimeInterval, at: CGPoint)?
+
+    func install(_ model: AppModel) {
+        guard token == nil else { return }
+        token = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self, weak model] event in
+            MainActor.assumeIsolated { if let model { self?.handle(event, model) } }
+            return event
+        }
+    }
+
+    func remove() {
+        if let token { NSEvent.removeMonitor(token) }
+        token = nil
+        down = nil
+    }
+
+    private func handle(_ event: NSEvent, _ model: AppModel) {
+        guard let window = event.window, !(window is NSPanel), window.attachedSheet == nil, let content = window.contentView else {
+            down = nil
+            return
+        }
+        // SwiftUI measures from the top left of the window, AppKit from the bottom left.
+        let p = CGPoint(x: event.locationInWindow.x, y: content.bounds.height - event.locationInWindow.y)
+        if event.type == .leftMouseDown {
+            let plain = event.modifierFlags.intersection([.control, .command, .option, .shift]).isEmpty
+            down = plain && event.clickCount == 1 && model.viewMode == .arrangement && model.laneRect.contains(p) ? (event.timestamp, p) : nil
+            return
+        }
+        guard let d = down else { return }
+        down = nil
+        // A drag that moved is a marquee or a clip drag below their start distance: it answers nothing.
+        guard hypot(p.x - d.at.x, p.y - d.at.y) < 2 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak model] in
+            guard let model, model.viewMode == .arrangement, model.laneHeartbeat < d.time else { return }
+            model.resetLanes()
+        }
     }
 }

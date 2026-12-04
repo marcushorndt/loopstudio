@@ -125,6 +125,26 @@ struct StatusBar: View {
         }
     }
 
+    /// The loop start and end as bar, beat and sixteenth, like Live's loop fields. They sit in the footer of
+    /// the arrangement: the toolbar has no room for them. Click a number, then Up and Down step it; type digits,
+    /// or drag up and down. A double-click puts the start on bar 1, or the end 4 bars after the start. The start
+    /// stays a sixteenth before the end.
+    private var loopFields: some View {
+        let loop = model.project.loop ?? LoopRegion(start: 0, end: Tick(model.barTicks * 4), enabled: false)
+        let sixteenth = Tick(Tick.perQuarter / 4)
+        return HStack(spacing: 4) {
+            TickRow(title: "Loop", titleWidth: 30, fontSize: 10, compact: true, value: loop.start, minimum: 0,
+                    reset: { model.setLoop(start: 0, end: max(loop.end, sixteenth)) },
+                    commit: { t in model.setLoop(start: min(t, loop.end - sixteenth), end: loop.end) })
+            TickRow(title: "to", titleWidth: 14, fontSize: 10, compact: true, value: loop.end, minimum: (loop.start + sixteenth).rawValue,
+                    reset: { model.setLoop(start: loop.start, end: loop.start + Tick(model.barTicks * 4)) },
+                    commit: { t in model.setLoop(start: loop.start, end: t) })
+        }
+        .foregroundStyle(loop.enabled ? Theme.text : Theme.dim)
+        .fixedSize()
+        .hint("Loop start and end: bar, beat, sixteenth. Click a number, then Up and Down step it; type to set it; drag up and down. Double-click: the start on bar 1, the end 4 bars after the start.")
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             // A mode that swallows clicks or keys stays visible whatever the pointer rests on.
@@ -141,7 +161,7 @@ struct StatusBar: View {
                     .lineLimit(1).foregroundStyle(model.status.isEmpty ? Theme.dim : Theme.accent)
             }
             Spacer()
-            if model.viewMode == .arrangement { markerReadout }
+            if model.viewMode == .arrangement { loopFields; markerReadout }
             Text("\(Int(model.sampleRate / 1000)) kHz").foregroundStyle(Theme.dim)
             if let s = model.selectedTrack.flatMap({ model.project.track($0) }) { Text(s.name).foregroundStyle(Theme.dim) }
             if model.detailOpen { DetailTabs() }

@@ -740,9 +740,13 @@ struct ClipFilePositions: View {
 /// One position or length: a title and three segments, bars, beats and sixteenths. Click a segment, then
 /// Up and Down step only it; type digits to set it; drag up and down; double-click for the default.
 /// A position counts from 1 like the ruler (1:1:1 is the file start); a length counts from 0.
-private struct TickRow: View {
+struct TickRow: View {
     @Environment(AppModel.self) private var model
     let title: String
+    var titleWidth: CGFloat = 72
+    var fontSize: CGFloat = 11
+    /// Narrow segments, for the toolbar.
+    var compact = false
     let value: Tick
     let minimum: Int64
     var isLength = false
@@ -761,7 +765,7 @@ private struct TickRow: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Text(title).frame(width: 72, alignment: .leading)
+            Text(title).lineLimit(1).frame(width: titleWidth, alignment: .leading)
             let p = parts
             segment(0, String(p.bars))
             Text(":").foregroundStyle(Theme.dim)
@@ -770,11 +774,11 @@ private struct TickRow: View {
             segment(2, p.sixteenths == p.sixteenths.rounded() ? String(Int(p.sixteenths))
                     : String(format: "%.2f", p.sixteenths).replacingOccurrences(of: #"0+$"#, with: "", options: .regularExpression))
         }
-        .font(.system(size: 11, design: .monospaced))
+        .font(.system(size: fontSize, design: .monospaced))
     }
 
     private func segment(_ i: Int, _ text: String) -> some View {
-        StepSegment(text: text, width: i == 2 ? 34 : 26,
+        StepSegment(text: text, width: compact ? (i == 0 ? 18 : i == 1 ? 9 : 20) : (i == 2 ? 34 : 26),
                     step: { n, _ in commit(Tick(max(minimum, value.rawValue + Int64(n) * units[i]))) },
                     typed: { buffer in set(i, buffer) },
                     reset: reset)

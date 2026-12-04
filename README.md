@@ -48,7 +48,8 @@ the device browser and load out of process, so a plugin crash does not take the 
 **Session and Arrangement.** Clips in slots, scenes, follow actions (stop, replay, next, previous,
 any, other, jump), launch quantize, legato takeover, one-shot or loop. A launch while stopped resumes
 the kept clips; a session clip always starts from its beginning. Capture puts a jam into the
-arrangement. The arrangement has a loop brace, time selection, split at the playhead, clip fades,
+arrangement. The arrangement has a loop brace with start and end fields in the footer (bar, beat,
+sixteenth: step them with the arrow keys, type, or drag), time selection, split at the playhead, clip fades,
 clip gain envelopes, and automation lanes per track. Returns and the master sit at the bottom of the
 arrangement and scroll with the tracks.
 
@@ -73,7 +74,9 @@ and is cached; the last render plays while a new one is made. A dropped file fin
 its name, its loop length or its beats, and then follows the project tempo: a loop in Beats, a
 song in Complex. `docs/warp.md` describes the design. Tempo ramps bend time. A sample editor with a loop bar, a start marker and
 zoom. Recording from a sound card input with latency compensation, from another track, or the
-master (resampling); takes that start and end on the bar; a count-in; a metronome.
+master (resampling); takes that start and end on the bar; a count-in; a metronome. A take that
+records into the arrangement shows at once as a red clip that grows with the playhead and draws
+the incoming sound or notes.
 
 **Notes in audio.** The Notes page of an audio clip works like Melodyne's polyphonic mode: the
 analysis finds the notes in the file, also the notes of a chord, and shows each one as a blob at its

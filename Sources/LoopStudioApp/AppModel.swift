@@ -254,6 +254,9 @@ final class AppModel {
         didSet { UserDefaults.standard.set(countInBars, forKey: "countInBars") }
     }
     var recordStartTick: Tick = 0
+    /// The session clock when the take began. It only runs forward, also across a loop jump, so the frames since
+    /// then are the length of an arrangement take; the live take in the lanes grows with them.
+    @ObservationIgnored var recordSessionFrame: Int64 = 0
     /// Audio input for recording. Like the output, it belongs to this Mac.
     var inputUID: String? = UserDefaults.standard.string(forKey: "inputUID") {
         didSet {
@@ -896,6 +899,7 @@ final class AppModel {
         let targets = slot.map { [$0.track] } ?? recordTargets
         recordPunch = transportPlaying
         recordStartTick = currentTick
+        recordSessionFrame = engine.sessionFrame
         recordStartsAt = nil
         if slot != nil {
             // A Session take counts on the session clock, which runs on when the arrangement loop jumps back.

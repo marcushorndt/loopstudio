@@ -615,6 +615,11 @@ private struct Lane: View {
                     ArrangementClip(clip: clip, track: track, trackIndex: index, trackCount: count)
                 }
             }
+            // A take that records into the arrangement shows at once: a clip that grows with the playhead and
+            // draws the sound or the notes as they come in. It covers what it will replace.
+            if model.recording, model.recordSlots.isEmpty, model.takeTracks.contains(track.id), !model.isCollapsed(track) {
+                LiveTakeClip(track: track)
+            }
             // The first lane lies in the track row, over the clips and under their headers. In the automation
             // mode it takes the clicks there; otherwise it only shows and the clips keep their drags.
             if let first = model.shownLanes(track).first, let target = model.project.automationTarget(first) {
@@ -1549,6 +1554,85 @@ private struct LaneChooser: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak model] in
             guard let model, model.viewMode == .arrangement, model.laneHeartbeat < d.time else { return }
             model.resetLanes()
+        }
+    }
+}
+
+/// The take while it records into the arrangement: from the record start to where the take now ends, with the
+/// input's peaks (audio) or the notes played (MIDI). The finished clip replaces it.
+private struct LiveTakeClip: View {
+    @Environment(AppModel.self) private var model
+    let track: Track
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20)) { _ in
+            let start = model.recordStartTick
+            let seconds = Double(max(0, model.engine.sessionFrame - model.recordSessionFrame)) / model.sampleRate
+            let ticksPerSecond = model.bpm / 60 * Double(Tick.perQuarter)
+            let length = Int64(seconds * ticksPerSecond)
+            let x = tickX(start, model)
+            let w = max(2, tickX(start + Tick(length), model) - x)
+            let h = model.laneHeight(track) - 6
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.background)
+                RoundedRectangle(cornerRadius: Theme.radius).fill(Color.red.opacity(0.16))
+                UnevenRoundedRectangle(topLeadingRadius: Theme.radius, topTrailingRadius: Theme.radius)
+                    .fill(Color.red.opacity(0.75)).frame(height: ArrangementClip.headerHeight)
+                picture(seconds: seconds, ticksPerSecond: ticksPerSecond)
+                    .padding(.top, ArrangementClip.headerHeight + 2).padding(.bottom, 3)
+                if w > 40 {
+                    Text(model.engine.isCountingIn ? "Count-in" : "Recording").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.onTint)
+                        .padding(.horizontal, 6).padding(.top, 3).lineLimit(1)
+                }
+            }
+            .frame(width: w, height: h)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Color.red.opacity(0.8), lineWidth: 1))
+            .offset(x: x, y: 3)
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private func picture(seconds: Double, ticksPerSecond: Double) -> some View {
+        let pointsPerSecond = ticksPerSecond * model.pixelsPerBar / Double(model.barTicks)
+        switch model.liveTake(of: track.id) {
+        case .audio(let peaks, let secondsPerPeak):
+            Canvas { ctx, size in
+                // The newest peak sits at the end of the take; a count-in before it lies left of the clip.
+                let step = CGFloat(secondsPerPeak * pointsPerSecond)
+                guard !peaks.isEmpty, step > 0 else { return }
+                let mid = size.height / 2
+                // Zoomed out, several peaks share one point column.
+                let per = max(1, Int((1 / step).rounded(.up)))
+                var i = peaks.count - 1
+                var right = size.width
+                var path = Path()
+                while i >= 0, right > 0 {
+                    let lo = max(0, i - per + 1)
+                    let p = CGFloat(min(1, peaks[lo...i].max() ?? 0))
+                    let amp = max(0.5, p * (size.height / 2 - 1))
+                    let colW = step * CGFloat(i - lo + 1)
+                    path.addRect(CGRect(x: right - colW, y: mid - amp, width: max(1, colW - (colW > 2 ? 0.5 : 0)), height: amp * 2))
+                    right -= colW
+                    i = lo - 1
+                }
+                ctx.fill(path, with: .color(.red.opacity(0.9)))
+            }
+        case .notes(let notes, _):
+            Canvas { ctx, size in
+                guard !notes.isEmpty else { return }
+                let ppt = model.pixelsPerBar / Double(model.barTicks)
+                let low = Int(notes.map(\.pitch).min()!) - 1, high = Int(notes.map(\.pitch).max()!) + 1
+                let rowH = size.height / CGFloat(max(8, high - low + 1))
+                for n in notes {
+                    let y = size.height - CGFloat(Int(n.pitch) - low + 1) * rowH
+                    let r = CGRect(x: CGFloat(Double(n.tick.rawValue) * ppt), y: y,
+                                   width: max(2, CGFloat(Double(n.length.rawValue) * ppt)), height: max(1.5, rowH - 1))
+                    ctx.fill(Path(r), with: .color(.red.opacity(0.5 + Double(n.velocity) / 254)))
+                }
+            }
+        case .resampling:
+            EmptyView()
         }
     }
 }

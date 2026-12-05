@@ -157,3 +157,18 @@ private func plan(direct: Bool = false) -> RenderPlan {
     #expect(track.left > 0.4 && track.right < 0.05)
     #expect(master.left > 0.4 && master.right < 0.05)
 }
+
+@Test func theLoopJumpsBackOnlyWhenThePlayheadReachesItsEndFromInside() {
+    let h = Harness()
+    h.engine.setRenderer(Renderer(plan: plan()))
+    h.engine.setLoop(0..<4_800)
+    // Started after the loop: the song plays straight on.
+    h.engine.seek(to: 10_000)
+    h.engine.play()
+    for _ in 0..<4 { h.callback() }
+    #expect(h.engine.positionFrame == 10_000 + 4 * 512)
+    // Started inside: at the loop end it jumps back to the loop start.
+    h.engine.seek(to: 4_000)
+    for _ in 0..<4 { h.callback() }
+    #expect(h.engine.positionFrame == 4 * 512 - 800)
+}

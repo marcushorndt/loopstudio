@@ -49,7 +49,10 @@ the device browser and load out of process, so a plugin crash does not take the 
 any, other, jump), launch quantize, legato takeover, one-shot or loop. A launch while stopped resumes
 the kept clips; a session clip always starts from its beginning. Capture puts a jam into the
 arrangement. The arrangement has a loop brace with start and end fields in the footer (bar, beat,
-sixteenth: step them with the arrow keys, type, or drag), time selection, split at the playhead, clip fades,
+sixteenth: step them with the arrow keys, type, or drag); the loop jumps back only when the playhead
+reaches its end from inside, so play started after the loop runs on. A take into the arrangement records
+straight on from where it starts, with the loop off, and its armed tracks play none of their own clips
+while the other tracks play on. It also has time selection, split at the playhead, clip fades,
 clip gain envelopes, and automation lanes per track. Returns and the master sit at the bottom of the
 arrangement and scroll with the tracks.
 

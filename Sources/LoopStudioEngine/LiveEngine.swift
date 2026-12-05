@@ -707,6 +707,7 @@ public final class LiveEngine: @unchecked Sendable {
             if let loop, position < loop.upperBound {
                 n = min(n, Int(loop.upperBound - position))
             }
+            let blockStart = position
             renderer.process(startFrame: position, sessionFrame: sessionPosition, frames: n, loop: loop, outLeft: left + done, outRight: right + done)
             addPorts(renderer, offset: done, frames: n)
             if click.enabled {
@@ -716,7 +717,8 @@ public final class LiveEngine: @unchecked Sendable {
             position += Int64(n)
             sessionPosition += Int64(n)
             done += n
-            if let loop, position >= loop.upperBound { position = loop.lowerBound; renderer.releaseArrangementNotes() }
+            // Only a playhead that reaches the loop end from inside jumps back. Started after the loop, it plays on.
+            if let loop, blockStart < loop.upperBound, position >= loop.upperBound { position = loop.lowerBound; renderer.releaseArrangementNotes() }
         }
 
         // 3. Write back what nobody changed meanwhile, and hand over the meter peaks. The lock held: the

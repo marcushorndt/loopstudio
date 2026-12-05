@@ -638,7 +638,8 @@ final class AppModel {
                 let frameAt = engine.positionFrame + (sessionAt - engine.sessionFrame)
                 let here = project.tempoMap.tick(atFrame: Frame(frameAt), sampleRate: sampleRate).rawValue
                 var expected = tick
-                if let loop = project.loop, loop.enabled, loop.end > loop.start, expected >= loop.end.rawValue {
+                // The clock counts on past the loop end; the song wraps only when it plays inside the loop.
+                if let loop = project.loop, loop.enabled, loop.end > loop.start, expected >= loop.end.rawValue, here < loop.end.rawValue {
                     let length = loop.end.rawValue - loop.start.rawValue
                     expected = loop.start.rawValue + (expected - loop.start.rawValue) % length
                 }
@@ -926,6 +927,8 @@ final class AppModel {
             recorder.begin()
         }
         recording = true
+        // An arrangement take silences its own tracks and switches the loop off while it runs.
+        if slot == nil { rebuild() }
         if !recordAudioTracks.isEmpty {
             // The audio side starts the transport once the input is open.
             Task { @MainActor in await startAudioRecording() }
@@ -994,8 +997,11 @@ final class AppModel {
     /// `now`: the audio takes are cut and imported here, not on a worker (a quit or a project switch).
     func finishRecording(now: Bool = false) {
         guard recording else { return }
+        let wasArrangementTake = arrangementTakeRuns
         recording = false
         recordArmed = false
+        // The tracks play their clips again and the loop comes back.
+        if wasArrangementTake { rebuild() }
         var midiText: String?
         let midiTracks = recordMIDITracks
         recordMIDITracks = []
@@ -2688,6 +2694,9 @@ final class AppModel {
         }
     }
 
+    /// A take records into the arrangement (not into a Session slot).
+    var arrangementTakeRuns: Bool { recording && recordSlots.isEmpty }
+
     private func rebuild(afterWarps: Bool = false) {
         // A track that starts or stops using a direct output (or another project opened) changes the output graph.
         if Set(directPorts.map(\.id)) != appliedDirectPorts { applyAudioSettings() }
@@ -2706,6 +2715,11 @@ final class AppModel {
             let stops = session.launches.filter { $0.track == track && $0.slot == nil }.map(\.tick)
             if let first = (starts + stops).min() { ends[track] = frame(first) }
         }
+        // An arrangement take replaces what its tracks hold: from the take start they play nothing of their own,
+        // the other tracks play on to record against.
+        if arrangementTakeRuns {
+            for track in takeTracks { ends[track] = min(ends[track] ?? .max, recordSessionFrame) }
+        }
         let inputs = monitoredInputs()
         let compiled = RenderPlan.compile(p, bank: bank, session: simulation, units: host.units, arrangementEnds: ends, inputs: inputs,
                                           midiOutputs: midiOutTargets())
@@ -2717,7 +2731,8 @@ final class AppModel {
         let next = Renderer(plan: compiled, reusing: renderer)
         renderer = next
         engine.setRenderer(next)
-        if let loop = project.loop, loop.enabled, loop.end > loop.start {
+        // An arrangement take runs straight on from where it started: it either loops or records, never both.
+        if let loop = project.loop, loop.enabled, loop.end > loop.start, !arrangementTakeRuns {
             engine.setLoop(frame(loop.start)..<frame(loop.end))
         } else {
             engine.setLoop(nil)

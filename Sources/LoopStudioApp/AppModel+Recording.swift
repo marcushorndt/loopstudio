@@ -159,7 +159,9 @@ extension AppModel {
 
     private func beginRecording(status text: String) {
         // A Session take keeps the start it was given, on the session clock (see `startRecording`).
-        if recordSlots.isEmpty { recordStartTick = currentTick; recordFrameOffset = engine.clockOffset } else { recordFrameOffset = 0 }
+        if recordSlots.isEmpty {
+            recordStartTick = currentTick; recordSessionFrame = engine.sessionFrame; recordFrameOffset = engine.clockOffset
+        } else { recordFrameOffset = 0 }
         recording = true
         recordingAudio = true
         updateMetronome()

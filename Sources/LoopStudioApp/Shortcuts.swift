@@ -306,8 +306,11 @@ final class KeyMonitor {
             }
             // A click ends the focus of a number segment, so the arrows go back to the app. A click on a
             // segment gives it the focus again when the click ends.
-            if event.type == .leftMouseDown, let model, MainActor.assumeIsolated({ model.focusedSegment != nil }) {
-                event.window?.makeFirstResponder(nil)
+            // Only in the main window: a segment there keeps its focus while a dialog is open, and a dialog
+            // that lost its first responder on every press took no click at all (Export Audio could not close).
+            if event.type == .leftMouseDown, let model, MainActor.assumeIsolated({ model.focusedSegment != nil }),
+               let window = event.window, window.sheetParent == nil, window.attachedSheet == nil {
+                window.makeFirstResponder(nil)
             }
             return event
         }
@@ -324,6 +327,8 @@ final class KeyMonitor {
         }
         Self.token = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak model] event in
             guard let self, let model else { return event }
+            // In a dialog the keys are the dialog's: Escape cancels it, and a focused field behind it takes none.
+            if NSApp.keyWindow?.sheetParent != nil || NSApp.keyWindow?.attachedSheet != nil { return event }
             // Up and Down in the tempo field step the tempo: 1 BPM, with Shift 0.1 BPM. A text field would
             // only move the cursor with them.
             if event.type == .keyDown, model.tempoFieldFocused, event.keyCode == 126 || event.keyCode == 125,

@@ -809,8 +809,10 @@ private struct ArrangementClip: View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.clipBody(clip.colorIndex ?? track.colorIndex))
             // The header strip in the clip colour, like Live's: it is the grip of the clip.
+            // A selected clip shows it at a glance, as in Live: a light header with dark text and a lighter body.
             UnevenRoundedRectangle(topLeadingRadius: Theme.radius, topTrailingRadius: Theme.radius)
-                .fill(tint.opacity(selected ? 0.95 : 0.7)).frame(height: Self.headerHeight)
+                .fill(selected ? Theme.text.opacity(0.92) : tint.opacity(0.7)).frame(height: Self.headerHeight)
+            if selected { RoundedRectangle(cornerRadius: Theme.radius).fill(Color.white.opacity(0.08)).allowsHitTesting(false) }
             if case .midi(let m) = clip {
                 // Where a looped clip starts its cycle again: a faint line in the header, as in Live.
                 let p = Self.preview(m, start: shownStart, end: shownEnd)
@@ -846,13 +848,14 @@ private struct ArrangementClip: View {
                 // While an edge is dragged, a looped clip shows its loop running on into the new range.
                 MiniNotes(clip: Self.preview(m, start: shownStart, end: shownEnd)).padding(.top, 16).padding(.bottom, 3).padding(.horizontal, 2)
             }
-            Text(model.clipName(clip)).font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.onTint)
+            Text(model.clipName(clip)).font(.system(size: 10, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.background : Theme.onTint)
                 .padding(.horizontal, 6).padding(.top, 3).lineLimit(1)
         }
         .frame(width: w, height: model.laneHeight(track) - 6)
         // A deactivated clip goes grey, as in Live: it stays in place but does not play.
         .saturation(clip.isDeactivated ? 0 : 1).opacity(clip.isDeactivated ? 0.5 : 1)
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(selected ? Theme.text : tint.opacity(0.55), lineWidth: selected ? 1.5 : 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(selected ? Theme.text : tint.opacity(0.55), lineWidth: selected ? 2 : 1))
         // The header: a click marks the clip, a drag moves it. The body: a click places the playhead, a drag
         // marks a time range in the clip. Both honour the grid; Command does the opposite.
         .overlay(alignment: .top) {

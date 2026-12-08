@@ -1557,19 +1557,39 @@ public enum Bounce {
         }
     }
 
-    /// Writes a 24-bit WAV file.
+    /// Writes a 24-bit WAV file: the RIFF header, `fmt ` and `data`, nothing else. Core Audio puts a `JUNK`
+    /// chunk in front of `fmt ` (room for an RF64 header), and some players and upload forms reject such a file.
     public static func writeWAV(_ audio: RenderedAudio, to url: URL) throws {
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: audio.sampleRate, AVNumberOfChannelsKey: 2,
-            AVLinearPCMBitDepthKey: 24, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-        ]
-        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(max(audio.frames, 1))) else {
-            throw CocoaError(.fileWriteUnknown)
+        let frames = audio.frames, channels = 2, bytesPerSample = 3
+        let dataBytes = frames * channels * bytesPerSample
+        guard dataBytes + 36 <= Int(UInt32.max) else { throw CocoaError(.fileWriteOutOfSpace) }
+        var out = Data(capacity: 44 + dataBytes)
+        func u32(_ v: Int) { withUnsafeBytes(of: UInt32(v).littleEndian) { out.append(contentsOf: $0) } }
+        func u16(_ v: Int) { withUnsafeBytes(of: UInt16(v).littleEndian) { out.append(contentsOf: $0) } }
+        let rate = Int(audio.sampleRate.rounded())
+        out.append(contentsOf: Array("RIFF".utf8)); u32(36 + dataBytes); out.append(contentsOf: Array("WAVE".utf8))
+        out.append(contentsOf: Array("fmt ".utf8)); u32(16)
+        u16(1); u16(channels); u32(rate); u32(rate * channels * bytesPerSample); u16(channels * bytesPerSample); u16(24)
+        out.append(contentsOf: Array("data".utf8)); u32(dataBytes)
+        var samples = [UInt8](repeating: 0, count: dataBytes)
+        audio.left.withUnsafeBufferPointer { l in
+            audio.right.withUnsafeBufferPointer { r in
+                samples.withUnsafeMutableBufferPointer { dst in
+                    // Clipped to full scale, rounded to the nearest 24-bit step.
+                    func put(_ v: Float, at k: Int) {
+                        let q = Int32((Double(min(max(v, -1), 1)) * 8_388_607).rounded())
+                        dst[k] = UInt8(truncatingIfNeeded: q)
+                        dst[k + 1] = UInt8(truncatingIfNeeded: q >> 8)
+                        dst[k + 2] = UInt8(truncatingIfNeeded: q >> 16)
+                    }
+                    for i in 0..<frames {
+                        put(l[i], at: 6 * i)
+                        put(r[i], at: 6 * i + 3)
+                    }
+                }
+            }
         }
-        buffer.frameLength = AVAudioFrameCount(audio.frames)
-        audio.left.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: audio.frames) }
-        audio.right.withUnsafeBufferPointer { buffer.floatChannelData![1].update(from: $0.baseAddress!, count: audio.frames) }
-        if audio.frames > 0 { try file.write(from: buffer) }
+        out.append(contentsOf: samples)
+        try out.write(to: url, options: .atomic)
     }
 }

@@ -328,7 +328,9 @@ final class KeyMonitor {
         Self.token = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak model] event in
             guard let self, let model else { return event }
             // In a dialog the keys are the dialog's: Escape cancels it, and a focused field behind it takes none.
-            if NSApp.keyWindow?.sheetParent != nil || NSApp.keyWindow?.attachedSheet != nil { return event }
+            // So in an open or save panel: the arrows walk its file list, not the timeline.
+            if let key = NSApp.keyWindow, key.sheetParent != nil || key.attachedSheet != nil || key is NSSavePanel { return event }
+            if NSApp.modalWindow != nil { return event }
             // Up and Down in the tempo field step the tempo: 1 BPM, with Shift 0.1 BPM. A text field would
             // only move the cursor with them.
             if event.type == .keyDown, model.tempoFieldFocused, event.keyCode == 126 || event.keyCode == 125,

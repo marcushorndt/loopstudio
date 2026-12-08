@@ -339,6 +339,12 @@ private func writeSine(rate: Double, seconds: Double, channels: Int = 2) throws 
     var worst: Float = 0
     for i in 0..<out.frames { worst = max(worst, abs(back.channel(0)[i] - out.left[i])) }
     #expect(worst < 1e-5, "24-bit quantisation only (worst error \(worst))")
+    // A plain WAV: `fmt ` follows the RIFF header at once, with no JUNK chunk that some players reject.
+    let bytes = try Data(contentsOf: url)
+    #expect(String(decoding: bytes[0..<4], as: UTF8.self) == "RIFF")
+    #expect(String(decoding: bytes[8..<16], as: UTF8.self) == "WAVEfmt ")
+    #expect(String(decoding: bytes[36..<40], as: UTF8.self) == "data")
+    #expect(bytes.count == 44 + out.frames * 6)
 }
 
 @Test func unreadableFilesAreReportedPerAsset() {

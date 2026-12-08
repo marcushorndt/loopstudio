@@ -502,6 +502,7 @@ private struct MeterMarker: View {
 
 /// Where a dragged file would land on a lane: the snapped start, the file's length and its name.
 struct DropMark: Equatable {
+    var track: TrackID
     var tick: Tick
     var length: Tick
     var name: String
@@ -512,27 +513,26 @@ struct DropMark: Equatable {
 @MainActor private struct LaneDrop: DropDelegate {
     let model: AppModel
     let track: TrackID
-    let mark: Binding<DropMark?>
 
     private func update(_ info: DropInfo) {
-        if DragPasteboard.carriesDevices { mark.wrappedValue = nil; return }
+        if DragPasteboard.carriesDevices { model.setDropMark(nil); return }
         let tick = model.snapPointer(xTick(info.location.x, model))
-        guard let file = DragPasteboard.files.first else { mark.wrappedValue = DropMark(tick: tick, length: Tick(model.barTicks), name: ""); return }
+        guard let file = DragPasteboard.files.first else { model.setDropMark(DropMark(track: track, tick: tick, length: Tick(model.barTicks), name: "")); return }
         let seconds = DragPasteboard.audioSeconds(file) ?? 2
         let map = model.project.tempoMap
         let length = Tick(max(1, (map.tick(atSeconds: map.seconds(at: tick) + seconds) - tick).rawValue))
-        let next = DropMark(tick: tick, length: length, name: file.deletingPathExtension().lastPathComponent)
-        if mark.wrappedValue != next { mark.wrappedValue = next }
+        model.setDropMark(DropMark(track: track, tick: tick, length: length, name: file.deletingPathExtension().lastPathComponent))
     }
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL, .text]) }
     func dropEntered(info: DropInfo) { update(info) }
     func dropUpdated(info: DropInfo) -> DropProposal? { update(info); return DropProposal(operation: .copy) }
-    func dropExited(info: DropInfo) { mark.wrappedValue = nil }
+    func dropExited(info: DropInfo) { if model.dropMark?.track == track { model.setDropMark(nil) } }
 
     func performDrop(info: DropInfo) -> Bool {
-        mark.wrappedValue = nil
-        let tick = xTick(info.location.x, model)
+        // The clip lands where the placeholder showed it: the same snapped start.
+        let tick = model.dropMark?.track == track ? model.dropMark!.tick : model.snapPointer(xTick(info.location.x, model))
+        model.setDropMark(nil)
         nonisolated(unsafe) let providers = info.itemProviders(for: [.fileURL, .text])
         guard !providers.isEmpty else { return false }
         let model = model, track = track
@@ -550,9 +550,6 @@ private struct Lane: View {
     let index: Int
     let count: Int
     let width: CGFloat
-    /// A file hovers over the lane: where it would land.
-    @State private var dropMark: DropMark?
-
     /// The placeholder under a dragged file: a dashed clip of the file's length at the snapped start, a line
     /// down the lane, and the name with the position.
     private func dropPlaceholder(_ m: DropMark) -> some View {
@@ -706,8 +703,8 @@ private struct Lane: View {
                 model.createMIDIClip(track: track.id, at: xTick(v.location.x, model))
             }
         })
-        .onDrop(of: [.fileURL, .text], delegate: LaneDrop(model: model, track: track.id, mark: $dropMark))
-        .overlay(alignment: .topLeading) { if let m = dropMark { dropPlaceholder(m) } }
+        .onDrop(of: [.fileURL, .text], delegate: LaneDrop(model: model, track: track.id))
+        .overlay(alignment: .topLeading) { if let m = model.dropMark, m.track == track.id { dropPlaceholder(m) } }
     }
 }
 

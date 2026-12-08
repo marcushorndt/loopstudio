@@ -99,6 +99,9 @@ final class AppModel {
     private(set) var warnings: [String] = []
     private(set) var dirty = false
     var status = ""
+    /// The placeholder of a file dragged over an arrangement lane; see `setDropMark`.
+    var dropMark: DropMark?
+    @ObservationIgnored var dropMarkWatch: Task<Void, Never>?
 
     // UI state
     var viewMode: ViewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "viewMode") ?? "") ?? .session {

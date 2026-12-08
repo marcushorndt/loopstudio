@@ -309,13 +309,17 @@ final class KeyMonitor {
             // Only in the main window: a segment there keeps its focus while a dialog is open, and a dialog
             // that lost its first responder on every press took no click at all (Export Audio could not close).
             if event.type == .leftMouseDown, let model, MainActor.assumeIsolated({ model.focusedSegment != nil }),
-               let window = event.window, window.sheetParent == nil, window.attachedSheet == nil {
+               let window = event.window, window.sheetParent == nil, window.attachedSheet == nil,
+               !(window is NSSavePanel), NSApp.modalWindow == nil {
                 window.makeFirstResponder(nil)
             }
             return event
         }
+        // Never in an open or save panel: a click on a file there fills the name field, and a reset focus
+        // stopped that.
         Self.clickToken = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            guard let window = event.window, window.firstResponder is NSText,
+            guard let window = event.window, !(window is NSSavePanel), NSApp.modalWindow == nil,
+                  window.firstResponder is NSText,
                   let hit = window.contentView?.hitTest(event.locationInWindow) else { return event }
             var view: NSView? = hit
             while let v = view {

@@ -174,3 +174,21 @@ extension AppModel {
         return used
     }
 }
+
+extension AppModel {
+    /// Shows or hides the placeholder of a file dragged over a lane. The mark lives in the model, not in
+    /// the lane, so one place clears it. A drag that ends without a drop or an exit (released over another
+    /// view, or cancelled outside the window) left the placeholder on the lane for good. A watch clears it
+    /// as soon as no mouse button is held, because a drag always holds one.
+    func setDropMark(_ mark: DropMark?) {
+        if dropMark != mark { dropMark = mark }
+        guard mark != nil, dropMarkWatch == nil else { return }
+        dropMarkWatch = Task { @MainActor [weak self] in
+            while let self, self.dropMark != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(150))
+                if NSEvent.pressedMouseButtons == 0 { self.dropMark = nil }
+            }
+            self?.dropMarkWatch = nil
+        }
+    }
+}

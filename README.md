@@ -53,7 +53,11 @@ sixteenth: step them with the arrow keys, type, or drag); the loop jumps back on
 reaches its end from inside, so play started after the loop runs on. A take into the arrangement records
 straight on from where it starts, with the loop off, and its armed tracks play none of their own clips
 while the other tracks play on. It also has time selection, split at the playhead, clip fades,
-clip gain envelopes, and automation lanes per track. Returns and the master sit at the bottom of the
+clip gain envelopes, and automation lanes per track. In a lane the pen (B) draws one step per cell of
+the grid shown, with a pencil pointer and the value beside it. Each lane has a lower and an upper limit
+in its header: the lane shows only that range, and a drag or the pen stays inside it (the tempo lane
+starts at 60 to 200 BPM, as in Live). Shift during a drag moves a tenth as far; the tempo lands on whole
+BPM, with Shift on a tenth. Returns and the master sit at the bottom of the
 arrangement and scroll with the tracks.
 
 A new MIDI clip in the arrangement loops, as in Live. Drag its right edge and the clip repeats its

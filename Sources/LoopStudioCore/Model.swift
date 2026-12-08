@@ -1029,6 +1029,18 @@ public enum AudioSource: Hashable, Sendable {
     case noInput
 }
 
+/// The value range an automation lane shows and edits, inside the parameter's own range.
+public struct LaneRange: Hashable, Codable, Sendable {
+    public var target: ParameterAddress
+    public var low: Double
+    public var high: Double
+    public init(target: ParameterAddress, low: Double, high: Double) {
+        self.target = target
+        self.low = low
+        self.high = high
+    }
+}
+
 public struct Track: Hashable, Codable, Sendable, Identifiable {
     public static let dbRange: ClosedRange<Double> = -96...12
 
@@ -1074,6 +1086,9 @@ public struct Track: Hashable, Codable, Sendable, Identifiable {
     /// bottom, and whether they were folded away. View state, saved with the project. Not an edit: no undo.
     public var automationLanes: [ParameterAddress]?
     public var automationFolded: Bool?
+    /// The lower and upper limit of each lane whose range was narrowed: the lane shows only that range, and a
+    /// drag or the pen stays inside it. View state, saved with the project. Not an edit: no undo.
+    public var laneRanges: [LaneRange]?
     /// Folded to a slim row in the arrangement (name and a small meter). `nil`: the default, folded for a
     /// return or the master, open for the others. View state, saved with the project. Not an edit: no undo.
     public var collapsed: Bool?

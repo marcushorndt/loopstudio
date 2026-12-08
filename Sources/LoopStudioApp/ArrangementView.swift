@@ -622,7 +622,8 @@ private struct Lane: View {
             }
             // The first lane lies in the track row, over the clips and under their headers. In the automation
             // mode it takes the clicks there; otherwise it only shows and the clips keep their drags.
-            if let first = model.shownLanes(track).first, let target = model.project.automationTarget(first) {
+            // The lane edits inside its limits (`laneTarget`), and the pen draws one step per cell of the grid shown.
+            if let first = model.shownLanes(track).first, let target = model.project.automationTarget(first).map(model.laneTarget) {
                 let h = max(8, model.laneHeight(track) - ArrangementClip.headerHeight - 4)
                 let ppt = model.pixelsPerBar / Double(model.barTicks)
                 let points = model.automationPoints(track, first)
@@ -632,7 +633,7 @@ private struct Lane: View {
                 ZStack(alignment: .topLeading) {
                     MainLaneCurve(target: target, points: points, ppt: ppt).allowsHitTesting(false)
                     AutomationEditor(target: target, points: points, pixelsPerTick: ppt,
-                                     width: width, height: h, tint: Theme.automationDot, pen: model.drawMode, penGrid: Tick.perQuarter,
+                                     width: width, height: h, tint: Theme.automationDot, pen: model.drawMode, penGrid: max(1, model.arrangementGrid),
                                      backgroundOpacity: 0,
                                      hitShape: whole ? nil : AnyShape(CurveHitShape(target: target, points: points, ppt: ppt)),
                                      outerRange: selectedStretch) { pts in
@@ -652,13 +653,13 @@ private struct Lane: View {
             }
             // The lanes after the first, below the track row.
             ForEach(Array(model.shownLanes(track).enumerated()).dropFirst(), id: \.element) { i, address in
-                if let target = model.project.automationTarget(address) {
+                if let target = model.project.automationTarget(address).map(model.laneTarget) {
                     // Under each lane a faint copy of the track's clips: where the sound is, under the curve.
                     ZStack(alignment: .topLeading) {
                         ClipGhosts(track: track, height: AppModel.automationRow)
                         AutomationEditor(target: target, points: model.automationPoints(track, address),
                                          pixelsPerTick: model.pixelsPerBar / Double(model.barTicks),
-                                         width: width, height: AppModel.automationRow, tint: Theme.track(track.colorIndex), pen: model.drawMode, penGrid: Tick.perQuarter,
+                                         width: width, height: AppModel.automationRow, tint: Theme.track(track.colorIndex), pen: model.drawMode, penGrid: max(1, model.arrangementGrid),
                                          backgroundOpacity: 0.3, outerRange: selectedStretch) { pts in
                             model.apply(.setAutomation(track: track.id, target: address, points: pts))
                         }
@@ -1502,6 +1503,9 @@ private struct LaneChooser: View {
             if showsDevice, let device = target.flatMap(deviceName) {
                 Text(device).font(.system(size: 9)).foregroundStyle(Theme.dim.opacity(0.8)).lineLimit(1).padding(.leading, 5).padding(.top, 2)
             }
+            if let target, target.choices.isEmpty {
+                LaneLimits(target: target).padding(.leading, 5).padding(.top, 3)
+            }
         }
     }
 
@@ -1510,6 +1514,60 @@ private struct LaneChooser: View {
     private func deviceName(_ target: AutomationTarget) -> String? {
         let parts = target.name.components(separatedBy: " › ").dropFirst().dropLast()
         return parts.isEmpty ? nil : parts.joined(separator: " › ")
+    }
+}
+
+/// The lower and upper limit of a lane: the lane shows only that range, and a drag or the pen stays inside it.
+/// Type a value, or drag a field up or down (Shift is fine).
+private struct LaneLimits: View {
+    @Environment(AppModel.self) private var model
+    /// The parameter with its whole range.
+    let target: AutomationTarget
+
+    var body: some View {
+        let shown = model.laneTarget(target)
+        HStack(spacing: 3) {
+            LimitField(value: shown.min, unit: target.unit) { model.setLaneRange(target, low: $0, high: shown.max) }
+            Text("to").font(.system(size: 9)).foregroundStyle(Theme.dim)
+            LimitField(value: shown.max, unit: target.unit) { model.setLaneRange(target, low: shown.min, high: $0) }
+            if !target.unit.isEmpty { Text(target.unit).font(.system(size: 9)).foregroundStyle(Theme.dim).lineLimit(1) }
+        }
+        .hint("The lane's lower and upper limit: the lane shows this range, and a drag or the pen stays inside it. Type a value or drag a field; Shift is fine. A drag in the lane with Shift held moves a tenth as far.")
+    }
+}
+
+private struct LimitField: View {
+    let value: Double
+    let unit: String
+    let commit: (Double) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.plain).font(.system(size: 9, design: .monospaced)).multilineTextAlignment(.trailing)
+            .padding(.horizontal, 3).frame(width: 40, height: 14)
+            .background(Theme.panelRaised.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.radius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.line, lineWidth: 1))
+            .focused($focused)
+            .onSubmit { apply() }
+            .onChange(of: focused) { _, now in if !now { apply() } }
+            .onAppear { text = Self.format(value) }
+            .onChange(of: value) { if !focused { text = Self.format(value) } }
+            .dragsValue(focus: $focused) { n, fine in
+                let step = fine ? 0.1 : unit == "BPM" || abs(value) >= 10 ? 1 : 0.01
+                commit(((value + Double(n) * step) / step).rounded() * step)
+            }
+    }
+
+    private static func format(_ v: Double) -> String {
+        abs(v - v.rounded()) < 0.0005 ? String(Int(v.rounded())) : String(format: abs(v) >= 10 ? "%.1f" : "%.2f", v)
+    }
+
+    private func apply() {
+        guard let v = Double(text.replacingOccurrences(of: ",", with: ".")), v.isFinite else { text = Self.format(value); return }
+        if v != value { commit(v) }
+        text = Self.format(v)
     }
 }
 

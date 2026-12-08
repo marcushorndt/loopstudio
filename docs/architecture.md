@@ -169,6 +169,8 @@ The arrangement loop jumps the timeline back. Session clips must not follow that
 
 The timeline jumps back only when a block that started before the loop end reaches it (`LiveEngine.render`): play started after the loop runs straight on. An arrangement take either loops or records, never both: while it runs, `AppModel.rebuild` gives the engine no loop, and each armed track gets an arrangement end at the take's session frame (`arrangementEnds`), so it plays none of its own clips while the other tracks play on. When the take ends, a second rebuild brings the loop and the clips back.
 
+Automation lanes edit through `AppModel.laneTarget`: the parameter's `AutomationTarget` narrowed to the lane's limits (`AutomationTarget.limited`), so the mapping of the height and every written value stay inside them. The limits are view state, kept in `AppModel.laneRanges` and saved on the owning track as `Track.laneRanges`; the tempo lane defaults to 60 to 200 BPM, wider when the tempo map goes outside. In `AutomationEditor` a drag follows the pointer move by move (`position(atY:)`), a tenth as far while Shift is held, so the value never jumps when Shift changes; a Shift-click on a point still changes the shape of its segment. Tempo values round to whole BPM, with Shift to 0.1. The pen's cell is the arrangement grid (`arrangementGrid`).
+
 ## 11a. Session view, follow actions, fades, loop or one-shot
 
 Model and decision logic are done (milestone 1, `Session.swift`, `Follow.swift`). The engine part comes in milestone 12.

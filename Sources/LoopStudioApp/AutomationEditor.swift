@@ -67,6 +67,13 @@ struct AutomationEditor: View {
     /// The values the pen has drawn in this drag, by cell, and the last cell, so a fast drag fills the cells between.
     @State private var penPoints: [Int64: Double] = [:]
     @State private var penLast: Int64?
+    /// The value the pen draws now and where, for the label beside the pointer.
+    @State private var penLabel: (at: CGPoint, value: Double)?
+    /// The pointer's last height in the drag (0 bottom, 1 top) and the position it gave. With Shift held a move
+    /// counts a tenth, so a value can be set finely; the value never jumps when Shift is pressed or let go.
+    @State private var fine: (raw: Double, out: Double)?
+    /// A Shift press on a point: a click changes the shape of the segment after it, a drag moves it finely.
+    @State private var shapePending = false
     /// The segment whose slope is being dragged: its first point, the slope at the start, and the drag direction.
     @State private var bending: (index: Int, start: Double, sign: Double)?
     /// The last click that did not move, by the tick of the point or the handle it hit and when: a second
@@ -129,6 +136,10 @@ struct AutomationEditor: View {
                          with: .color(dragging == i || isMarked ? .white : tint))
                 if isMarked { ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r - 1.5, y: c.y - r - 1.5, width: 2 * r + 3, height: 2 * r + 3)), with: .color(tint), lineWidth: 1) }
             }
+            if let pl = penLabel {
+                ctx.draw(Text(label(pl.value)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.white),
+                         at: CGPoint(x: min(size.width - 40, pl.at.x + 10), y: max(10, min(size.height - 8, pl.at.y - 12))), anchor: .leading)
+            }
             if let i = dragging, shown.indices.contains(i) {
                 let p = shown[i]
                 ctx.draw(Text(label(p.value)).font(.system(size: 10, design: .monospaced)).foregroundStyle(.white),
@@ -141,6 +152,8 @@ struct AutomationEditor: View {
         }
         .frame(width: width, height: height)
         .contentShape(hitArea)
+        // The pen shows as a pencil, its tip on the spot it draws.
+        .pointerStyle(pen ? .image(Image(systemName: "pencil"), hotSpot: .bottomLeading) : nil)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { g in
                 if pen { draw(at: g.location); return }
@@ -150,15 +163,15 @@ struct AutomationEditor: View {
                 if (box != nil || segment != nil) && !upDown { upDown = true; NSCursor.resizeUpDown.push() }
                 if upDown { NSCursor.resizeUpDown.set() }
                 // A rise of the whole height moves a value over the whole range.
-                let dPos = -Double(dy) / Double(height)
+                let dPos = position(atY: g.location.y) - rawPosition(g.startLocation.y)
                 if let b = bending, var working = draft, working.indices.contains(b.index) {
                     working[b.index].bend = min(max(b.start + Double(-dy) / 60 * b.sign, -1), 1)
                     draft = working
                     return
                 }
                 if let s = segment, var working = draft, working.indices.contains(s.index + 1) {
-                    working[s.index].value = target.value(atPosition: target.position(s.values.0) + dPos)
-                    working[s.index + 1].value = target.value(atPosition: target.position(s.values.1) + dPos)
+                    working[s.index].value = valueAt(position: target.position(s.values.0) + dPos)
+                    working[s.index + 1].value = valueAt(position: target.position(s.values.1) + dPos)
                     draft = working
                     return
                 }
@@ -187,7 +200,7 @@ struct AutomationEditor: View {
                     if let maxTick { delta = min(delta, maxTick.rawValue - hi) }
                     for (j, p0) in starts where working.indices.contains(j) {
                         working[j].tick = Tick(max(0, p0.tick.rawValue + delta))
-                        working[j].value = target.value(atPosition: target.position(p0.value) + dPos)
+                        working[j].value = valueAt(position: target.position(p0.value) + dPos)
                     }
                     draft = working
                     return
@@ -199,7 +212,7 @@ struct AutomationEditor: View {
                 if i + 1 < points.count { tick = min(tick, points[i + 1].tick.rawValue - 1) }
                 if i > 0, i + 1 < points.count, points[i - 1].tick.rawValue + 1 > points[i + 1].tick.rawValue - 1 { tick = points[i].tick.rawValue }
                 working[i].tick = Tick(tick)
-                working[i].value = target.value(atPosition: 1 - Double(min(max(0, g.location.y), height)) / Double(height))
+                working[i].value = valueAt(position: position(atY: g.location.y))
                 draft = working
             }
             .onEnded { g in finish(at: g.startLocation) })
@@ -260,7 +273,7 @@ struct AutomationEditor: View {
     /// box and one tick after it a point holds them, so the edges are steps.
     private func boxed(_ list: [AutomationPoint], lo: Int64, hi: Int64, dPos: Double) -> [AutomationPoint] {
         func value(_ t: Int64) -> Double { AutomationMath.value(list, at: Tick(t)) ?? target.def }
-        func shifted(_ v: Double) -> Double { target.value(atPosition: min(max(target.position(v) + dPos, 0), 1)) }
+        func shifted(_ v: Double) -> Double { valueAt(position: min(max(target.position(v) + dPos, 0), 1)) }
         var outside = list.filter { $0.tick.rawValue < lo || $0.tick.rawValue > hi }
         var inside = list.filter { (lo...hi).contains($0.tick.rawValue) }
         if !inside.contains(where: { $0.tick.rawValue == lo }) {
@@ -313,11 +326,35 @@ struct AutomationEditor: View {
 
     private func x(_ t: Tick) -> CGFloat { CGFloat(Double(t.rawValue) * pixelsPerTick) }
     private func y(_ v: Double) -> CGFloat { height * (1 - CGFloat(target.position(v))) }
+    /// A value at a position of the height, rounded: the tempo lands on whole BPM, with Shift on a tenth.
+    private func valueAt(position p: Double) -> Double {
+        let v = target.value(atPosition: p)
+        guard target.unit == "BPM" else { return v }
+        let step = NSEvent.modifierFlags.contains(.shift) ? 0.1 : 1
+        return target.clamp((v / step).rounded() * step)
+    }
+
+    /// The pointer's height as a position, 0 at the bottom and 1 at the top.
+    private func rawPosition(_ y: CGFloat) -> Double { 1 - Double(min(max(0, y), height)) / Double(height) }
+
+    /// The position a drag has reached: the pointer's own at the start, then each move added, a tenth of it
+    /// while Shift is held.
+    private func position(atY y: CGFloat) -> Double {
+        let raw = rawPosition(y)
+        guard let f = fine else { fine = (raw, raw); return raw }
+        let scale = NSEvent.modifierFlags.contains(.shift) ? 0.1 : 1.0
+        let out = min(max(f.out + (raw - f.raw) * scale, 0), 1)
+        fine = (raw, out)
+        return out
+    }
+
     private func snap(_ t: Int64) -> Int64 { NSEvent.modifierFlags.contains(.option) ? t : (t + grid / 2) / grid * grid }
 
     private func label(_ v: Double) -> String {
         if !target.choices.isEmpty { return target.choices[min(max(0, Int(v.rounded())), target.choices.count - 1)] }
-        return String(format: abs(v) >= 100 ? "%.0f" : "%.2f", v) + (target.unit.isEmpty ? "" : " \(target.unit)")
+        // The tempo reads as whole BPM where it is whole, so a plain 78 shows as 78.
+        let format = target.unit == "BPM" ? (abs(v - v.rounded()) < 0.005 ? "%.0f" : "%.2f") : abs(v) >= 100 ? "%.0f" : "%.2f"
+        return String(format: format, v) + (target.unit.isEmpty ? "" : " \(target.unit)")
     }
 
     /// The curve of the segment that starts at point `i`, as the points of a polyline after its first point.
@@ -394,13 +431,8 @@ struct AutomationEditor: View {
             return
         }
         if let i = nearest(to: point, in: working) {
-            if NSEvent.modifierFlags.contains(.shift) {
-                let order: [Curve] = [.linear, .hold, .easeIn, .easeOut, .easeInOut]
-                working[i].curve = order[((order.firstIndex(of: working[i].curve) ?? 0) + 1) % order.count]
-                draft = working
-                dragging = i
-                return
-            }
+            // Shift: a click changes the shape of the segment after the point (see `finish`), a drag is fine.
+            shapePending = NSEvent.modifierFlags.contains(.shift)
             dragging = i
             if marked.contains(i) {
                 groupStart = Dictionary(uniqueKeysWithValues: marked.filter { working.indices.contains($0) }.map { ($0, working[$0]) })
@@ -433,7 +465,7 @@ struct AutomationEditor: View {
     private func addPoint(at point: CGPoint) {
         var tick = snap(Int64(max(0, point.x / pixelsPerTick)))
         if let maxTick { tick = min(tick, maxTick.rawValue) }
-        let value = target.value(atPosition: 1 - Double(min(max(0, point.y), height)) / Double(height))
+        let value = valueAt(position: 1 - Double(min(max(0, point.y), height)) / Double(height))
         var next = points.filter { $0.tick != Tick(tick) }
         var added = AutomationPoint(tick: Tick(tick), value: value)
         if let i = next.indices.filter({ next[$0].tick.rawValue < tick }).max(), next.indices.contains(i + 1) {
@@ -452,7 +484,8 @@ struct AutomationEditor: View {
     private func draw(at point: CGPoint) {
         let cell = Int64(max(0, point.x / pixelsPerTick)) / penGrid * penGrid
         if let maxTick, cell >= maxTick.rawValue { return }
-        let value = target.value(atPosition: 1 - Double(min(max(0, point.y), height)) / Double(height))
+        let value = valueAt(position: position(atY: point.y))
+        penLabel = (point, value)
         if let last = penLast, abs(cell - last) > penGrid {
             for c in stride(from: min(cell, last), through: max(cell, last), by: Int(penGrid)) { penPoints[c] = value }
         }
@@ -488,8 +521,18 @@ struct AutomationEditor: View {
             moved = false
             penPoints = [:]
             penLast = nil
+            penLabel = nil
+            fine = nil
+            shapePending = false
         }
         if pen { if let draft { onChange(draft) }; return }
+        if shapePending, !moved, let i = dragging, points.indices.contains(i) {
+            let order: [Curve] = [.linear, .hold, .easeIn, .easeOut, .easeInOut]
+            var next = points
+            next[i].curve = order[((order.firstIndex(of: next[i].curve) ?? 0) + 1) % order.count]
+            onChange(next)
+            return
+        }
         if let band {
             // A press on empty space that did not move is a click: it adds a point. A drag keeps its stretch.
             if !moved { addPoint(at: press); marked = []; range = nil; return }

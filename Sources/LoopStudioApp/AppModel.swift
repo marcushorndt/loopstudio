@@ -348,7 +348,11 @@ final class AppModel {
     var automationShown: [TrackID: [ParameterAddress]] = [:] {
         didSet { if automationShown != oldValue { dirty = true; scheduleSave() } }
     }
-    /// Tracks whose lanes are folded away for now.
+    /// The limits of the lanes whose range was narrowed (see `laneTarget`). Saved with the project on the
+    /// track that owns the parameter.
+    var laneRanges: [ParameterAddress: LaneRange] = [:] {
+        didSet { if laneRanges != oldValue { dirty = true; scheduleSave() } }
+    }
     /// Tracks folded or opened against their default in the arrangement (returns and the master fold by default).
     var trackFold: [TrackID: Bool] = [:] {
         didSet { if trackFold != oldValue { dirty = true; scheduleSave() } }
@@ -1447,6 +1451,31 @@ final class AppModel {
         let used = track.automation.filter { !$0.points.isEmpty }.map(\.target)
         automationShown[track.id] = used.isEmpty ? nil : used
         automationCollapsed.remove(track.id)
+    }
+
+    /// The target a lane edits: the parameter inside the lane's limits. The tempo lane shows 60 to 200 BPM
+    /// until it has limits of its own, as in Live, wider when the tempo map goes outside that.
+    func laneTarget(_ target: AutomationTarget) -> AutomationTarget {
+        if let r = laneRanges[target.address] { return target.limited(low: r.low, high: r.high) }
+        if project.isTempoLane(target.address) {
+            let r = defaultTempoRange
+            return target.limited(low: r.low, high: r.high)
+        }
+        return target
+    }
+
+    var defaultTempoRange: (low: Double, high: Double) {
+        let bpms = project.tempoMap.points.map(\.bpm)
+        return (min(60, ((bpms.min() ?? 60) / 10).rounded(.down) * 10), max(200, ((bpms.max() ?? 200) / 10).rounded(.up) * 10))
+    }
+
+    /// Sets a lane's limits. Limits that cover the whole parameter (or, on the tempo lane, its default range)
+    /// remove the entry.
+    func setLaneRange(_ target: AutomationTarget, low: Double, high: Double) {
+        let lo = target.clamp(min(low, high)), hi = target.clamp(max(low, high))
+        guard hi > lo else { status = "The upper limit must lie above the lower one"; return }
+        let full = project.isTempoLane(target.address) ? defaultTempoRange : (target.min, target.max)
+        laneRanges[target.address] = lo == full.0 && hi == full.1 ? nil : LaneRange(target: target.address, low: lo, high: hi)
     }
 
     func automationPoints(_ track: Track, _ address: ParameterAddress) -> [AutomationPoint] {
@@ -3076,7 +3105,9 @@ final class AppModel {
         var trackFolds: [TrackID: Bool] = [:]
         var foldedCards: Set<DeviceID> = []
         var hiddenPanels: Set<String> = []
+        var ranges: [ParameterAddress: LaneRange] = [:]
         for t in new.allTracks {
+            for r in t.laneRanges ?? [] { ranges[r.target] = r }
             if let list = t.automationLanes, !list.isEmpty { lanes[t.id] = list }
             if t.automationFolded == true { folded.insert(t.id) }
             if let c = t.collapsed { trackFolds[t.id] = c }
@@ -3087,6 +3118,7 @@ final class AppModel {
             }
         }
         automationShown = lanes
+        laneRanges = ranges
         automationCollapsed = folded
         trackFold = trackFolds
         foldedDevices = foldedCards
@@ -3109,6 +3141,11 @@ final class AppModel {
             t.automationLanes = lanes.isEmpty ? nil : lanes
             t.automationFolded = !lanes.isEmpty && automationCollapsed.contains(t.id) ? true : nil
             t.collapsed = trackFold[t.id]
+            // A range goes with the track that owns its parameter: the track itself or one of its devices.
+            let nodes = Set([t.id.rawValue] + t.allDevices.map(\.id.rawValue))
+            let ranges = laneRanges.values.filter { nodes.contains($0.target.node) }
+                .sorted { ($0.target.node.uuidString, $0.target.parameter) < ($1.target.node.uuidString, $1.target.parameter) }
+            t.laneRanges = ranges.isEmpty ? nil : ranges
             for id in t.allDevices.map(\.id) {
                 try? t.withDevice(id) { d in
                     d.folded = foldedDevices.contains(d.id) ? true : nil

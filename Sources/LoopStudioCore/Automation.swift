@@ -25,6 +25,18 @@ public struct AutomationTarget: Hashable, Sendable {
 
     public func clamp(_ v: Double) -> Double { Swift.min(Swift.max(v, min), max) }
 
+    /// The same parameter with its range narrowed to `low...high`, clamped to its own range. A lane with limits
+    /// edits through this target, so every value it maps or writes stays inside them.
+    public func limited(low: Double, high: Double) -> AutomationTarget {
+        var t = self
+        let lo = clamp(Swift.min(low, high)), hi = clamp(Swift.max(low, high))
+        guard hi > lo else { return self }
+        t.min = lo
+        t.max = hi
+        t.def = Swift.min(Swift.max(def, lo), hi)
+        return t
+    }
+
     public func position(_ v: Double) -> Double {
         let x = clamp(v)
         if logarithmic, min > 0 { return log(x / min) / log(max / min) }

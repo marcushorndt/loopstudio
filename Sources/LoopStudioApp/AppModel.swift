@@ -1328,6 +1328,16 @@ final class AppModel {
     /// play position. The knob draws it as a separate mark, so the setting and the curve can disagree. The
     /// order is the engine's: a session clip while it plays, else the arrangement clip under the playhead,
     /// else the track lane.
+    /// Whether a curve of `track` can move a parameter of `node` (`parameter` nil: any of its parameters): the
+    /// track lane, or a lane of one of its clips. A knob redraws with the playhead only then; a timeline on
+    /// every knob kept the main thread busy and let clicks wait.
+    func mayAutomate(_ track: Track, node: UUID, parameter: String? = nil) -> Bool {
+        func hits(_ t: ParameterAddress) -> Bool { t.node == node && (parameter == nil || t.parameter == parameter) }
+        if track.automation.contains(where: { hits($0.target) && !$0.points.isEmpty }) { return true }
+        let clips = track.clips + track.slots.compactMap { $0?.clip }
+        return clips.contains { clip in project.effectiveLanes(of: clip, owner: track).contains { hits($0.target) } }
+    }
+
     func automatedValue(_ track: Track, _ address: ParameterAddress) -> Double? {
         func inClip(_ clip: Clip, at local: Tick) -> Double? {
             guard let lane = project.effectiveLanes(of: clip, owner: track).first(where: { $0.target == address }) else { return nil }

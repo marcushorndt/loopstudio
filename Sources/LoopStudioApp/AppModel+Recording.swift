@@ -387,6 +387,8 @@ extension AppModel {
     /// `slot`: the Session slot the recording was aimed at; `nil` puts the take in the arrangement. `launch`:
     /// a slot take starts to play when the transport runs, `launchAt` is the bar it was stopped on.
     func placeTake(_ take: Clip, on id: TrackID, slot: Int?, launch: Bool, launchAt: Tick?) {
+        // A take is named after its track, like Live; a rename of the clip later changes only the clip.
+        let take = take.ownName.isEmpty ? take.with(name: project.track(id)?.name ?? "") : take
         guard let row = slot else {
             // The take replaces what was under it, like Live: clips there are cut or removed, in one undo step.
             apply(.batch(commands: project.clearing(track: id, from: take.start, to: take.start + take.length)

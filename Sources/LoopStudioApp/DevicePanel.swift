@@ -808,7 +808,8 @@ struct AudioUnitKnobs: View {
         let groups = unit.knobGroups()
         let flat = groups.count == 1
         let _ = model.pluginParamRevision
-        TimelineView(.animation(minimumInterval: 0.1, paused: !model.transportPlaying)) { _ in
+        let moves = model.mayAutomate(track, node: device.id.rawValue)
+        TimelineView(.animation(minimumInterval: 0.1, paused: !(model.transportPlaying && moves))) { _ in
             if groups.isEmpty {
                 Text("No parameters.").font(.caption).foregroundStyle(Theme.dim).frame(width: 150, alignment: .topLeading)
             } else if flat {

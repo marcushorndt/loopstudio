@@ -628,8 +628,9 @@ private struct Lane: View {
                 let ppt = model.pixelsPerBar / Double(model.barTicks)
                 let points = model.automationPoints(track, first)
                 // A click on the curve adds a point, a click on a point removes it, a drag moves it. Beside the
-                // curve the clicks go to the clips. The automation mode (⌥A) and the pen (B) take the whole row.
-                let whole = model.automationEdit || model.drawMode
+                // curve the clicks go to the clips. The automation mode (⌥A) and the pen (B) take the whole row,
+                // and so does a track without clips (the master's tempo lane): a drag there marks points.
+                let whole = model.automationEdit || model.drawMode || track.clips.isEmpty
                 ZStack(alignment: .topLeading) {
                     MainLaneCurve(target: target, points: points, ppt: ppt).allowsHitTesting(false)
                     AutomationEditor(target: target, points: points, pixelsPerTick: ppt,
@@ -1624,19 +1625,19 @@ private struct LiveTakeClip: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20)) { _ in
+            // An arrangement take runs straight on with the timeline, so it ends at the playhead. The tempo map
+            // places it: with tempo automation, a length from the current BPM ran ahead of the playhead.
             let start = model.recordStartTick
-            let seconds = Double(max(0, model.engine.sessionFrame - model.recordSessionFrame)) / model.sampleRate
-            let ticksPerSecond = model.bpm / 60 * Double(Tick.perQuarter)
-            let length = Int64(seconds * ticksPerSecond)
+            let end = max(start, model.currentTick)
             let x = tickX(start, model)
-            let w = max(2, tickX(start + Tick(length), model) - x)
+            let w = max(2, tickX(end, model) - x)
             let h = model.laneHeight(track) - 6
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.background)
                 RoundedRectangle(cornerRadius: Theme.radius).fill(Color.red.opacity(0.16))
                 UnevenRoundedRectangle(topLeadingRadius: Theme.radius, topTrailingRadius: Theme.radius)
                     .fill(Color.red.opacity(0.75)).frame(height: ArrangementClip.headerHeight)
-                picture(seconds: seconds, ticksPerSecond: ticksPerSecond)
+                picture(clipX: x, end: end)
                     .padding(.top, ArrangementClip.headerHeight + 2).padding(.bottom, 3)
                 if w > 40 {
                     Text(model.engine.isCountingIn ? "Count-in" : "Recording").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.onTint)
@@ -1651,27 +1652,36 @@ private struct LiveTakeClip: View {
         .allowsHitTesting(false)
     }
 
-    @ViewBuilder private func picture(seconds: Double, ticksPerSecond: Double) -> some View {
-        let pointsPerSecond = ticksPerSecond * model.pixelsPerBar / Double(model.barTicks)
+    @ViewBuilder private func picture(clipX: CGFloat, end: Tick) -> some View {
+        let map = model.project.tempoMap, sr = model.sampleRate
+        let endFrame = map.frame(at: end, sampleRate: sr).rawValue
+        // Where a frame of the timeline lies in the clip: through the tempo map, so a tempo change bends it.
+        let xAt: (Int64) -> CGFloat = { frame in tickX(map.tick(atFrame: Frame(max(0, frame)), sampleRate: sr), model) - clipX }
         switch model.liveTake(of: track.id) {
         case .audio(let peaks, let secondsPerPeak):
             Canvas { ctx, size in
                 // The newest peak sits at the end of the take; a count-in before it lies left of the clip.
-                let step = CGFloat(secondsPerPeak * pointsPerSecond)
-                guard !peaks.isEmpty, step > 0 else { return }
+                let framesPerPeak = Int64((secondsPerPeak * sr).rounded())
+                guard !peaks.isEmpty, framesPerPeak > 0 else { return }
                 let mid = size.height / 2
-                // Zoomed out, several peaks share one point column.
-                let per = max(1, Int((1 / step).rounded(.up)))
                 var i = peaks.count - 1
-                var right = size.width
+                var frame = endFrame
+                var right = xAt(frame)
                 var path = Path()
                 while i >= 0, right > 0 {
-                    let lo = max(0, i - per + 1)
+                    // Zoomed out, several peaks share one point column: group until the column is a point wide.
+                    var lo = i, left = right
+                    repeat {
+                        frame -= framesPerPeak
+                        left = xAt(frame)
+                        lo -= 1
+                    } while lo >= 0 && right - left < 1
+                    lo += 1
                     let p = CGFloat(min(1, peaks[lo...i].max() ?? 0))
                     let amp = max(0.5, p * (size.height / 2 - 1))
-                    let colW = step * CGFloat(i - lo + 1)
-                    path.addRect(CGRect(x: right - colW, y: mid - amp, width: max(1, colW - (colW > 2 ? 0.5 : 0)), height: amp * 2))
-                    right -= colW
+                    let colW = right - left
+                    path.addRect(CGRect(x: left, y: mid - amp, width: max(1, colW - (colW > 2 ? 0.5 : 0)), height: amp * 2))
+                    right = left
                     i = lo - 1
                 }
                 ctx.fill(path, with: .color(.red.opacity(0.9)))

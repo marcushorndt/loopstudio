@@ -410,6 +410,8 @@ struct TransportBar: View {
 struct RenameSheet: View {
     @Environment(AppModel.self) private var model
     @State private var text = ""
+    /// The name the field starts with: the clip's own name, else the name it shows (its file, its track).
+    @State private var shown = ""
     @FocusState private var focused: Bool
 
     private var isClip: Bool { model.clipRenameRequest != nil }
@@ -429,14 +431,16 @@ struct RenameSheet: View {
         }
         .padding(16)
         .onAppear {
-            if let id = model.clipRenameRequest { text = model.project.findClip(id)?.1.ownName ?? "" }
+            if let id = model.clipRenameRequest { text = model.project.findClip(id).map { model.clipName($0.1) } ?? "" }
             else if let id = model.renameRequest { text = model.project.track(id)?.name ?? "" }
+            shown = text
             focused = true
         }
     }
 
     private func commit() {
-        if let id = model.clipRenameRequest { model.apply(.setClipName(clip: id, name: text)) }
+        // An untouched field keeps a clip without an own name as it was.
+        if let id = model.clipRenameRequest, text != shown { model.apply(.setClipName(clip: id, name: text)) }
         else if let id = model.renameRequest, !text.isEmpty { model.apply(.setTrackName(id: id, name: text)) }
         close()
     }

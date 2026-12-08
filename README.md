@@ -175,7 +175,8 @@ meter; the returns and the master start folded. The fold is saved with the proje
 **Ableton Link.** Tempo both ways, play on the shared grid, start and stop sync, phase keeping.
 Verified with Live on another Mac.
 
-**Export.** The whole arrangement, the loop brace or a time selection; the master mix or stems
+**Export.** The whole arrangement, the loop brace or a time selection (a marked range, or the span of the
+selected clips); the master mix or stems
 (every track after its fader, the returns, the master, aligned); a tail. Hosted plugins render in
 their own offline instances. A bounce reports the loudness after EBU R128: integrated LUFS, loudness
 range and true peak. `loopstudio render-variants` (and the MCP tool `render_variants`) renders one

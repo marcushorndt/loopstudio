@@ -8,7 +8,7 @@ struct ExportSheet: View {
 
     var body: some View {
         let hasLoop = (model.project.loop.map { $0.end > $0.start }) ?? false
-        let hasSelection = (model.rangeSelection.map { $0.end > $0.start }) ?? false
+        let hasSelection = model.exportSelection != nil
         VStack(alignment: .leading, spacing: 14) {
             Text("Export Audio").font(.headline)
             Form {

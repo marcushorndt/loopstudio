@@ -14,6 +14,17 @@ struct ExportOptions: Equatable {
 }
 
 extension AppModel {
+    /// The time range an export of the selection renders: the marked range, else the span of the selected
+    /// arrangement clips, like Live, where a clicked clip is a time selection too.
+    var exportSelection: (start: Tick, end: Tick)? {
+        if let r = rangeSelection, r.end > r.start { return (r.start, r.end) }
+        let ids = selectedClips.isEmpty ? Set(selectedClip.map { [$0] } ?? []) : selectedClips
+        guard !ids.isEmpty else { return nil }
+        let clips = project.tracks.flatMap(\.clips).filter { ids.contains($0.id) }
+        guard let start = clips.map(\.start).min(), let end = clips.map({ $0.start + $0.length }).max(), end > start else { return nil }
+        return (start, end)
+    }
+
     /// Renders the arrangement and the saved Session launches, with hosted plugins, to 24-bit WAV files.
     /// The master mix goes to one file; stems go to a folder, one file per track, return and master.
     /// The render runs off the main thread.
@@ -50,7 +61,7 @@ extension AppModel {
             startFrame = project.tempoMap.frame(at: loop.start, sampleRate: project.sampleRate).rawValue
             endTick = loop.end
         case .selection:
-            guard let r = rangeSelection, r.end > r.start else { status = "No selection to export"; return }
+            guard let r = exportSelection else { status = "No selection to export"; return }
             startFrame = project.tempoMap.frame(at: r.start, sampleRate: project.sampleRate).rawValue
             endTick = r.end
         }

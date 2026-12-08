@@ -14,8 +14,9 @@ struct ParamKnob: View {
     var tint: Color = Theme.accent
 
     var body: some View {
-        // While the transport runs, the knob redraws ten times a second, so the automated mark follows the curve.
-        TimelineView(.animation(minimumInterval: 0.1, paused: !model.transportPlaying)) { _ in knob }
+        // While the transport runs, an automated knob redraws ten times a second, so its mark follows the curve.
+        let moves = spec.param(key).map { model.mayAutomate(track, node: device.id.rawValue, parameter: $0.key) } ?? false
+        TimelineView(.animation(minimumInterval: 0.1, paused: !(model.transportPlaying && moves))) { _ in knob }
     }
 
     @ViewBuilder private var knob: some View {

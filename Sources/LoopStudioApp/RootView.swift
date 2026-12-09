@@ -125,22 +125,20 @@ struct StatusBar: View {
         }
     }
 
-    /// The marked range: its length in bars and beats (each bar in its own meter) and in time (through the tempo
-    /// map), then where it starts and ends.
-    private func selectionReadout(_ r: RangeSelection) -> some View {
-        let l = model.meterMap.length(from: r.start.rawValue, to: r.end.rawValue)
-        var parts: [String] = []
-        if l.bars > 0 { parts.append("\(l.bars) bar\(l.bars == 1 ? "" : "s")") }
-        if l.beats > 0 { parts.append("\(l.beats) beat\(l.beats == 1 ? "" : "s")") }
-        if l.sixteenths > 0 { parts.append("\(l.sixteenths)/16") }
-        let map = model.project.tempoMap
-        let seconds = map.seconds(at: r.end) - map.seconds(at: r.start)
-        return (Text("Selection ").foregroundStyle(Theme.dim)
-            + Text("\(parts.isEmpty ? "0" : parts.joined(separator: " "))  \(AppModel.clock(seconds))").foregroundStyle(Theme.text)
-            + Text("  \(model.positionText(r.start)) to \(model.positionText(r.end))").foregroundStyle(Theme.dim))
+    /// The marked range, also while it is dragged, in the short form of Live: start and end as bar.beat.sixteenth,
+    /// the length as bars.beats.sixteenths (each bar in its own meter), and the time through the tempo map.
+    private func selectionReadout(start: Tick, end: Tick) -> some View {
+        let map = model.meterMap
+        let l = map.length(from: start.rawValue, to: end.rawValue)
+        let a = map.position(start.rawValue), b = map.position(end.rawValue)
+        let tempo = model.project.tempoMap
+        let seconds = tempo.seconds(at: end) - tempo.seconds(at: start)
+        return (Text("Sel ").foregroundStyle(Theme.dim)
+            + Text("\(a.bar).\(a.beat).\(a.sixteenth)–\(b.bar).\(b.beat).\(b.sixteenth)  ").foregroundStyle(Theme.dim)
+            + Text("\(l.bars).\(l.beats).\(l.sixteenths)  \(AppModel.clock(seconds))").foregroundStyle(Theme.text))
             .font(.system(size: 11, design: .monospaced))
             .fixedSize()
-            .hint("The marked range: its length in bars and beats, its time at the song's tempo, and where it starts and ends.")
+            .hint("The marked range: start and end, its length in bars.beats.sixteenths, and its time at the song's tempo.")
     }
 
     /// The loop start and end as bar, beat and sixteenth, like Live's loop fields. They sit in the footer of
@@ -179,7 +177,9 @@ struct StatusBar: View {
                     .lineLimit(1).foregroundStyle(model.status.isEmpty ? Theme.dim : Theme.accent)
             }
             Spacer()
-            if model.viewMode == .arrangement, let r = model.rangeSelection { selectionReadout(r) }
+            if model.viewMode == .arrangement, let r = model.rangePreview ?? model.rangeSelection.map({ ($0.start, $0.end) }) {
+                selectionReadout(start: r.0, end: r.1)
+            }
             if model.viewMode == .arrangement { loopFields; markerReadout }
             Text("\(Int(model.sampleRate / 1000)) kHz").foregroundStyle(Theme.dim)
             if let s = model.selectedTrack.flatMap({ model.project.track($0) }) { Text(s.name).foregroundStyle(Theme.dim) }

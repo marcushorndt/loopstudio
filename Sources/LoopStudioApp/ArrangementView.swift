@@ -131,9 +131,13 @@ struct ArrangementView: View {
                                 if marqueeStart == nil { marqueeStart = model.snapPointer(xTick(g.startLocation.x, model)); marqueeX0 = g.startLocation.x }
                                 marquee = CGRect(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y),
                                                  width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))
+                                if let s0 = marqueeStart {
+                                    let e = model.snapPointer(xTick(g.location.x, model))
+                                    model.rangePreview = (min(s0, e), max(s0, e))
+                                }
                             }
                             .onEnded { g in
-                                defer { marquee = nil; marqueeStart = nil }
+                                defer { marquee = nil; marqueeStart = nil; model.rangePreview = nil }
                                 guard let m = marquee, !tracks.isEmpty else { return }
                                 let first = model.rowIndex(atY: max(0, m.minY))
                                 let last = model.rowIndex(atY: max(0, m.maxY))

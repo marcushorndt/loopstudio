@@ -212,6 +212,8 @@ final class AppModel {
     /// The last click selected a track (its header or its mixer strip), not a clip. Delete then removes the track.
     var trackFocused = false
     var rangeSelection: RangeSelection?
+    /// While a frame is dragged over the lanes: the time span it will mark. The footer shows its length.
+    var rangePreview: (start: Tick, end: Tick)?
     /// The fixed end of a range marked with Shift and the arrow keys.
     var rangeAnchor: Tick?
     /// While a clip header drags a marked range: where the range will land. Drawn as an outline.

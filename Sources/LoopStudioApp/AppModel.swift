@@ -508,7 +508,9 @@ final class AppModel {
     @ObservationIgnored private var viewMemoryTask: Task<Void, Never>?
     /// Off while a project opens, so its zoom does not overwrite what was kept for it.
     @ObservationIgnored private var remembersView = true
-    var transportPlaying = false
+    var transportPlaying = false {
+        didSet { if oldValue && !transportPlaying { rememberView() } }
+    }
     private(set) var canUndo = false
     private(set) var canRedo = false
     private(set) var previewing: URL?
@@ -1158,6 +1160,7 @@ final class AppModel {
         if !transportPlaying { playStart = max(0, tick) }
         insertMarker = nil
         seekRevision &+= 1
+        rememberView()
     }
 
     /// Counts the seeks. The playhead redraws on it while the transport stands still; while it runs, the
@@ -2007,6 +2010,7 @@ final class AppModel {
     /// A knob turned in a plugin window does not mark the project as changed. So on quit the plugin states
     /// are read, and the project is saved when they differ from the saved ones.
     private func saveOnQuit() {
+        writeViewMemory()
         // A take that still runs becomes its clips first; a quit in the middle of a recording kept nothing of it.
         if recording { finishRecording(now: true) }
         let before = project
@@ -3137,6 +3141,8 @@ final class AppModel {
 
     private func reset(to new: Project, at url: URL) {
         saveTask?.cancel()
+        // The project that closes keeps its zoom, scroll and playhead.
+        writeViewMemory()
         // A take that still runs goes into the project it was recorded in, before that project goes away.
         if recording { finishRecording(now: true) }
         pause()
@@ -3200,11 +3206,13 @@ final class AppModel {
         saveTask?.cancel()
         dirty = false
         rebuild()
+        // Where the playhead stood when the project was left.
+        if let t = restoredPlayhead { remembersView = false; seek(to: t); remembersView = true; restoredPlayhead = nil }
     }
 
     // MARK: View memory
 
-    /// The zoom and the scroll position of each project, by its path. Kept in the settings, not in the project:
+    /// The zoom, the scroll position and the playhead of each project, by its path. Kept in the settings, not in the project:
     /// a scroll is no edit and must not make the project unsaved.
     private static let viewMemoryKey = "arrangementView"
 
@@ -3215,19 +3223,28 @@ final class AppModel {
         viewMemoryTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
             guard let self, !Task.isCancelled else { return }
-            var all = UserDefaults.standard.dictionary(forKey: Self.viewMemoryKey) as? [String: [Double]] ?? [:]
-            all[self.packageURL.standardizedFileURL.path] = [self.pixelsPerBar, Double(self.arrangementScroll.x), Double(self.arrangementScroll.y)]
-            // Only the most recent projects: the list must not grow forever.
-            if all.count > 200 { all = all.filter { FileManager.default.fileExists(atPath: $0.key) } }
-            UserDefaults.standard.set(all, forKey: Self.viewMemoryKey)
+            self.writeViewMemory()
         }
+    }
+
+    /// Writes the zoom, the scroll and the playhead now. A quit calls it too: the delay must not lose them.
+    func writeViewMemory() {
+        guard remembersView, !packageURL.path.isEmpty else { return }
+        viewMemoryTask?.cancel()
+        var all = UserDefaults.standard.dictionary(forKey: Self.viewMemoryKey) as? [String: [Double]] ?? [:]
+        all[packageURL.standardizedFileURL.path] = [pixelsPerBar, Double(arrangementScroll.x), Double(arrangementScroll.y),
+                                                    Double(nextStart.rawValue)]
+        // Only the most recent projects: the list must not grow forever.
+        if all.count > 200 { all = all.filter { FileManager.default.fileExists(atPath: $0.key) } }
+        UserDefaults.standard.set(all, forKey: Self.viewMemoryKey)
     }
 
     /// Sets the zoom and the scroll that were kept for the project that opens now.
     private func restoreViewMemory() {
         viewMemoryTask?.cancel()
         let all = UserDefaults.standard.dictionary(forKey: Self.viewMemoryKey) as? [String: [Double]] ?? [:]
-        guard let v = all[packageURL.standardizedFileURL.path], v.count == 3 else {
+        restoredPlayhead = nil
+        guard let v = all[packageURL.standardizedFileURL.path], v.count >= 3 else {
             scrollRestore = .zero
             scrollRestoreRevision &+= 1
             return
@@ -3237,8 +3254,12 @@ final class AppModel {
         remembersView = true
         scrollRestore = CGPoint(x: max(0, v[1]), y: max(0, v[2]))
         arrangementScroll = scrollRestore
+        if v.count >= 4, v[3].isFinite, v[3] > 0 { restoredPlayhead = Tick(Int64(v[3])) }
         scrollRestoreRevision &+= 1
     }
+
+    /// The playhead kept for the project that opens; `reset` places it once the project is built.
+    @ObservationIgnored private var restoredPlayhead: Tick?
 
     /// The project as it goes to disk: with the arm state and the open automation lanes of each track.
     func projectForSaving() -> Project {

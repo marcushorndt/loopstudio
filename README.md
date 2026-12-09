@@ -54,7 +54,7 @@ reaches its end from inside, so play started after the loop runs on. A time rang
 in the footer, as bars.beats.sixteenths and in time at the song's tempo. Every track, the returns and the
 master too, takes a new height from a drag on the bottom edge of its header, and its automation lanes
 from a drag on the bottom edge of a lane label. The project keeps the heights; the app keeps the zoom and
-the scroll position of each project. A take into the arrangement records
+the scroll position and the playhead of each project. A take into the arrangement records
 straight on from where it starts, with the loop off, and its armed tracks play none of their own clips
 while the other tracks play on. It also has time selection, split at the playhead, clip fades,
 clip gain envelopes, and automation lanes per track. In a lane the pen (B) draws one step per cell of

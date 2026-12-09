@@ -125,6 +125,24 @@ struct StatusBar: View {
         }
     }
 
+    /// The marked range: its length in bars and beats (each bar in its own meter) and in time (through the tempo
+    /// map), then where it starts and ends.
+    private func selectionReadout(_ r: RangeSelection) -> some View {
+        let l = model.meterMap.length(from: r.start.rawValue, to: r.end.rawValue)
+        var parts: [String] = []
+        if l.bars > 0 { parts.append("\(l.bars) bar\(l.bars == 1 ? "" : "s")") }
+        if l.beats > 0 { parts.append("\(l.beats) beat\(l.beats == 1 ? "" : "s")") }
+        if l.sixteenths > 0 { parts.append("\(l.sixteenths)/16") }
+        let map = model.project.tempoMap
+        let seconds = map.seconds(at: r.end) - map.seconds(at: r.start)
+        return (Text("Selection ").foregroundStyle(Theme.dim)
+            + Text("\(parts.isEmpty ? "0" : parts.joined(separator: " "))  \(AppModel.clock(seconds))").foregroundStyle(Theme.text)
+            + Text("  \(model.positionText(r.start)) to \(model.positionText(r.end))").foregroundStyle(Theme.dim))
+            .font(.system(size: 11, design: .monospaced))
+            .fixedSize()
+            .hint("The marked range: its length in bars and beats, its time at the song's tempo, and where it starts and ends.")
+    }
+
     /// The loop start and end as bar, beat and sixteenth, like Live's loop fields. They sit in the footer of
     /// the arrangement: the toolbar has no room for them. Click a number, then Up and Down step it; type digits,
     /// or drag up and down. A double-click puts the start on bar 1, or the end 4 bars after the start. The start
@@ -161,6 +179,7 @@ struct StatusBar: View {
                     .lineLimit(1).foregroundStyle(model.status.isEmpty ? Theme.dim : Theme.accent)
             }
             Spacer()
+            if model.viewMode == .arrangement, let r = model.rangeSelection { selectionReadout(r) }
             if model.viewMode == .arrangement { loopFields; markerReadout }
             Text("\(Int(model.sampleRate / 1000)) kHz").foregroundStyle(Theme.dim)
             if let s = model.selectedTrack.flatMap({ model.project.track($0) }) { Text(s.name).foregroundStyle(Theme.dim) }

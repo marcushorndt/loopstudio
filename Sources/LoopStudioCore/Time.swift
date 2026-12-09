@@ -161,6 +161,21 @@ public struct MeterMap: Sendable {
         return tick - b.start < b.start + b.length - tick ? b.start : b.start + b.length
     }
 
+    /// The span `from..<to` as whole bars, then beats and sixteenths of the meter where the bars end. Each bar
+    /// counts with its own meter, so a span over a meter change counts right.
+    public func length(from: Int64, to: Int64) -> (bars: Int, beats: Int, sixteenths: Int) {
+        guard to > from else { return (0, 0, 0) }
+        var t = from, bars = 0
+        while true {
+            let b = bar(at: t), step = b.length
+            guard step > 0, t + step <= to else { break }
+            bars += 1
+            t += step
+        }
+        let beat = max(1, bar(at: t).beatTicks), rest = to - t
+        return (bars, Int(rest / beat), Int((rest % beat) / (Tick.perQuarter / 4)))
+    }
+
     /// "bar.beat.sixteenth", counted from 1.
     public func position(_ tick: Int64) -> (bar: Int, beat: Int, sixteenth: Int) {
         let b = bar(at: max(0, tick))

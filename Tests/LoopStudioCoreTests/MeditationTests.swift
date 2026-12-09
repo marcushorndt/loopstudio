@@ -252,3 +252,13 @@ private func midi(_ p: Project, _ track: String) -> MIDIClip? {
     #expect(map.start(ofBar: 5) == 14880 && map.nearestBarStart(14000) == 14880 && map.nearestBarStart(12000) == 11520)
     #expect(MeterMap([]).bar(at: 5000).start == 3840)
 }
+
+@Test func theMeterMapMeasuresASpanInBars() {
+    let map = MeterMap([TimeSignatureChange(tick: 0, signature: TimeSignature(4, 4)),
+                        TimeSignatureChange(tick: 7680, signature: TimeSignature(3, 4)),
+                        TimeSignatureChange(tick: 7680 + 2880 + 960, signature: TimeSignature(7, 8))])
+    #expect(map.length(from: 0, to: 7680 + 960 + 240) == (2, 1, 1))
+    // One 4/4 bar, one 3/4 bar, then the cut bar of one beat: three whole bars.
+    #expect(map.length(from: 3840, to: 7680 + 2880 + 960) == (3, 0, 0))
+    #expect(map.length(from: 500, to: 500) == (0, 0, 0))
+}

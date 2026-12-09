@@ -497,7 +497,17 @@ final class AppModel {
     }
     /// The channel names of the playback device. The master strip offers its pairs.
     private(set) var outputChannelNames: [String] = []
-    var pixelsPerBar: Double = 90
+    var pixelsPerBar: Double = 90 {
+        didSet { if pixelsPerBar != oldValue { rememberView() } }
+    }
+    /// Where the arrangement is scrolled to, in points. The view writes it; `rememberView` keeps it.
+    @ObservationIgnored var arrangementScroll: CGPoint = .zero
+    /// Counts the times a reopened project asks the arrangement to scroll to `scrollRestore`.
+    private(set) var scrollRestoreRevision = 0
+    @ObservationIgnored private(set) var scrollRestore: CGPoint = .zero
+    @ObservationIgnored private var viewMemoryTask: Task<Void, Never>?
+    /// Off while a project opens, so its zoom does not overwrite what was kept for it.
+    @ObservationIgnored private var remembersView = true
     var transportPlaying = false
     private(set) var canUndo = false
     private(set) var canRedo = false
@@ -1169,13 +1179,23 @@ final class AppModel {
     static let automationRow: CGFloat = 76
 
     /// The clip rows the user made taller or shorter at the bottom edge of a track header; the rest keep `clipRow`.
-    var laneHeights: [TrackID: CGFloat] = [:]
+    /// Saved with the project (`Track.rowHeight`).
+    var laneHeights: [TrackID: CGFloat] = [:] {
+        didSet { if laneHeights != oldValue { dirty = true; scheduleSave() } }
+    }
     func laneHeight(_ track: Track) -> CGFloat { isCollapsed(track) ? Self.collapsedRow : laneHeights[track.id] ?? Self.clipRow }
-    func setLaneHeight(_ track: TrackID, _ height: CGFloat) { laneHeights[track] = min(320, max(44, height.rounded())) }
+    func setLaneHeight(_ track: TrackID, _ height: CGFloat) { laneHeights[track] = min(600, max(44, height.rounded())) }
+    /// The automation lanes below a track's row that the user made taller or shorter, per track: every lane
+    /// of that track takes the height. Saved with the project (`Track.laneHeight`).
+    var automationHeights: [TrackID: CGFloat] = [:] {
+        didSet { if automationHeights != oldValue { dirty = true; scheduleSave() } }
+    }
+    func automationHeight(_ track: Track) -> CGFloat { automationHeights[track.id] ?? Self.automationRow }
+    func setAutomationHeight(_ track: TrackID, _ height: CGFloat) { automationHeights[track] = min(600, max(40, height.rounded())) }
 
     /// The first shown lane lies in the track row; only the lanes after it take rows of their own.
     func rowHeight(_ track: Track) -> CGFloat {
-        isCollapsed(track) ? Self.collapsedRow : laneHeight(track) + CGFloat(max(0, shownLanes(track).count - 1)) * Self.automationRow }
+        isCollapsed(track) ? Self.collapsedRow : laneHeight(track) + CGFloat(max(0, shownLanes(track).count - 1)) * automationHeight(track) }
 
     /// Automation mode: the first lane's curve over a track's clips takes the clicks there.
     var automationEdit = false
@@ -3150,7 +3170,10 @@ final class AppModel {
         var foldedCards: Set<DeviceID> = []
         var hiddenPanels: Set<String> = []
         var ranges: [ParameterAddress: LaneRange] = [:]
+        var rows: [TrackID: CGFloat] = [:], laneRows: [TrackID: CGFloat] = [:]
         for t in new.allTracks {
+            if let h = t.rowHeight { rows[t.id] = CGFloat(h) }
+            if let h = t.laneHeight { laneRows[t.id] = CGFloat(h) }
             for r in t.laneRanges ?? [] { ranges[r.target] = r }
             if let list = t.automationLanes, !list.isEmpty { lanes[t.id] = list }
             if t.automationFolded == true { folded.insert(t.id) }
@@ -3163,6 +3186,9 @@ final class AppModel {
         }
         automationShown = lanes
         laneRanges = ranges
+        laneHeights = rows
+        automationHeights = laneRows
+        restoreViewMemory()
         automationCollapsed = folded
         trackFold = trackFolds
         foldedDevices = foldedCards
@@ -3176,6 +3202,44 @@ final class AppModel {
         rebuild()
     }
 
+    // MARK: View memory
+
+    /// The zoom and the scroll position of each project, by its path. Kept in the settings, not in the project:
+    /// a scroll is no edit and must not make the project unsaved.
+    private static let viewMemoryKey = "arrangementView"
+
+    /// Keeps the zoom and the scroll of the open project, half a second after the last change.
+    func rememberView() {
+        guard remembersView, !packageURL.path.isEmpty else { return }
+        viewMemoryTask?.cancel()
+        viewMemoryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, !Task.isCancelled else { return }
+            var all = UserDefaults.standard.dictionary(forKey: Self.viewMemoryKey) as? [String: [Double]] ?? [:]
+            all[self.packageURL.standardizedFileURL.path] = [self.pixelsPerBar, Double(self.arrangementScroll.x), Double(self.arrangementScroll.y)]
+            // Only the most recent projects: the list must not grow forever.
+            if all.count > 200 { all = all.filter { FileManager.default.fileExists(atPath: $0.key) } }
+            UserDefaults.standard.set(all, forKey: Self.viewMemoryKey)
+        }
+    }
+
+    /// Sets the zoom and the scroll that were kept for the project that opens now.
+    private func restoreViewMemory() {
+        viewMemoryTask?.cancel()
+        let all = UserDefaults.standard.dictionary(forKey: Self.viewMemoryKey) as? [String: [Double]] ?? [:]
+        guard let v = all[packageURL.standardizedFileURL.path], v.count == 3 else {
+            scrollRestore = .zero
+            scrollRestoreRevision &+= 1
+            return
+        }
+        remembersView = false
+        pixelsPerBar = min(4_000, max(1, v[0]))
+        remembersView = true
+        scrollRestore = CGPoint(x: max(0, v[1]), y: max(0, v[2]))
+        arrangementScroll = scrollRestore
+        scrollRestoreRevision &+= 1
+    }
+
     /// The project as it goes to disk: with the arm state and the open automation lanes of each track.
     func projectForSaving() -> Project {
         var copy = project
@@ -3185,6 +3249,8 @@ final class AppModel {
             t.automationLanes = lanes.isEmpty ? nil : lanes
             t.automationFolded = !lanes.isEmpty && automationCollapsed.contains(t.id) ? true : nil
             t.collapsed = trackFold[t.id]
+            t.rowHeight = laneHeights[t.id].map(Double.init)
+            t.laneHeight = automationHeights[t.id].map(Double.init)
             // A range goes with the track that owns its parameter: the track itself or one of its devices.
             let nodes = Set([t.id.rawValue] + t.allDevices.map(\.id.rawValue))
             let ranges = laneRanges.values.filter { nodes.contains($0.target.node) }

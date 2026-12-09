@@ -1092,6 +1092,10 @@ public struct Track: Hashable, Codable, Sendable, Identifiable {
     /// Folded to a slim row in the arrangement (name and a small meter). `nil`: the default, folded for a
     /// return or the master, open for the others. View state, saved with the project. Not an edit: no undo.
     public var collapsed: Bool?
+    /// The height of the clip row in the arrangement, and of each automation lane below it, when the user
+    /// dragged them. `nil`: the default height. View state, saved with the project. Not an edit: no undo.
+    public var rowHeight: Double?
+    public var laneHeight: Double?
     /// The session clip that played, or was ready to play, when the project was saved, so the next Play
     /// after a reopen starts it again. `keptStop`: the track was stopped in the session instead (silent).
     /// Not an edit: no undo.

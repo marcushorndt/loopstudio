@@ -14,6 +14,7 @@ struct ArrangementView: View {
     /// Where the marquee drag began, in points: the other edge is the one that follows the pointer.
     @State private var marqueeX0: CGFloat = 0
     @State private var tracksScroll = ScrollPosition(x: 0)
+    @State private var verticalScroll = ScrollPosition(y: 0)
     @State private var pinnedScroll = ScrollPosition(x: 0)
     @State private var tracksX: CGFloat = 0
     @State private var pinnedX: CGFloat = 0
@@ -178,10 +179,17 @@ struct ArrangementView: View {
                     }
                     .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, x in
                         tracksX = x
+                        model.arrangementScroll.x = max(0, x)
+                        model.rememberView()
                         if abs(x - pinnedX) > 0.5 { pinnedScroll.scrollTo(x: x) }
                         if abs(x - rulerX) > 0.5 { rulerScroll.scrollTo(x: x) }
                     }
                 }
+            }
+            .scrollPosition($verticalScroll)
+            .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in
+                model.arrangementScroll.y = max(0, y)
+                model.rememberView()
             }
             // When a track opens its automation lanes the rows get taller. The top edge stays where it is, so the
             // lanes open below the track; without this the scroll view keeps its bottom edge and the track jumps up.
@@ -224,8 +232,20 @@ struct ArrangementView: View {
             .background(Theme.panel)
         }
         .background(Theme.background)
-        .onAppear { watchdog.install(model) }
+        .onAppear { watchdog.install(model); restoreScroll() }
+        .onChange(of: model.scrollRestoreRevision) { restoreScroll() }
         .onDisappear { watchdog.remove() }
+    }
+
+    /// Scrolls to where the project was left. The content gets its size in the next layout pass, so the scroll
+    /// waits for it.
+    private func restoreScroll() {
+        let p = model.scrollRestore
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(50))
+            tracksScroll.scrollTo(x: p.x)
+            verticalScroll.scrollTo(y: p.y)
+        }
     }
 
     /// The end of the last clip, in bars.
@@ -269,7 +289,7 @@ private struct ArrangementHeader: View {
     private var heightHandle: some View {
         Rectangle().fill(Color.clear).frame(height: 7).contentShape(Rectangle())
             .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
-            .gesture(DragGesture(minimumDistance: 1)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { g in
                     if heightStart == nil { heightStart = model.laneHeight(track) }
                     model.setLaneHeight(track.id, (heightStart ?? AppModel.clipRow) + g.translation.height)
@@ -359,7 +379,8 @@ private struct ArrangementHeader: View {
         .background(model.selectedTrack == track.id ? Theme.panelRaised : Theme.panel)
         .overlay(alignment: .bottom) { AutomationLabels(track: track) }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
-        .overlay(alignment: .bottom) { heightHandle }
+        // At the bottom of the clip row; with lanes below, each lane has its own handle (`LaneHeightHandle`).
+        .overlay(alignment: .top) { heightHandle.offset(y: model.laneHeight(track) - 7) }
         // The single click acts at once; a double-click also opens the inspector. A double-click handler that
         // runs first would hold every single click back until the double-click time has passed.
         .onTapGesture { model.focusTrack(track.id) }
@@ -655,21 +676,22 @@ private struct Lane: View {
             }
             // The lanes after the first, below the track row.
             ForEach(Array(model.shownLanes(track).enumerated()).dropFirst(), id: \.element) { i, address in
+                let laneRow = model.automationHeight(track)
                 if let target = model.project.automationTarget(address).map(model.laneTarget) {
                     // Under each lane a faint copy of the track's clips: where the sound is, under the curve.
                     ZStack(alignment: .topLeading) {
-                        ClipGhosts(track: track, height: AppModel.automationRow)
+                        ClipGhosts(track: track, height: laneRow)
                         AutomationEditor(target: target, points: model.automationPoints(track, address),
                                          pixelsPerTick: model.pixelsPerBar / Double(model.barTicks),
-                                         width: width, height: AppModel.automationRow, tint: Theme.track(track.colorIndex), pen: model.drawMode, penGrid: max(1, model.arrangementGrid),
+                                         width: width, height: laneRow, tint: Theme.track(track.colorIndex), pen: model.drawMode, penGrid: max(1, model.arrangementGrid),
                                          backgroundOpacity: 0.3, outerRange: selectedStretch) { pts in
                             model.apply(.setAutomation(track: track.id, target: address, points: pts))
                         }
                     }
-                    .frame(width: width, height: AppModel.automationRow, alignment: .topLeading)
-                    .overlay(alignment: .topLeading) { ClipOverrideSpans(address: address) }
+                    .frame(width: width, height: laneRow, alignment: .topLeading)
+                    .overlay(alignment: .topLeading) { ClipOverrideSpans(address: address, height: laneRow) }
                     .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
-                    .offset(y: model.laneHeight(track) + CGFloat(i - 1) * AppModel.automationRow)
+                    .offset(y: model.laneHeight(track) + CGFloat(i - 1) * laneRow)
                 }
             }
         }
@@ -1364,6 +1386,7 @@ struct MiniCurves: View {
 private struct ClipOverrideSpans: View {
     @Environment(AppModel.self) private var model
     let address: ParameterAddress
+    let height: CGFloat
 
     var body: some View {
         let target = model.project.automationTarget(address)
@@ -1384,7 +1407,7 @@ private struct ClipOverrideSpans: View {
                     }
                     ctx.stroke(path, with: .color(tint), lineWidth: 1.5)
                 }
-                .frame(width: w, height: AppModel.automationRow)
+                .frame(width: w, height: height)
                 .background(Theme.background.opacity(0.75))
                 .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(tint.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                 .overlay(alignment: .topLeading) {
@@ -1423,7 +1446,8 @@ private struct AutomationLabels: View {
             ForEach(Array(lanes.enumerated()).dropFirst(), id: \.element) { i, address in
                 LaneChooser(track: track, index: i, address: address, showsDevice: true)
                     .padding(.horizontal, 8).padding(.top, 4)
-                    .frame(height: AppModel.automationRow, alignment: .top)
+                    .frame(height: model.automationHeight(track), alignment: .top)
+                    .overlay(alignment: .bottom) { LaneHeightHandle(track: track, index: i) }
                     .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
                     // The last lane has the same small button as the track label, with a plus: one more lane below.
                     .overlay(alignment: .bottomTrailing) {
@@ -1431,6 +1455,30 @@ private struct AutomationLabels: View {
                     }
             }
         }
+    }
+}
+
+/// The bottom edge of an automation lane label: drag it to make every lane of the track taller or shorter, for
+/// fine automation work. A double-click gives the lanes their default height.
+private struct LaneHeightHandle: View {
+    @Environment(AppModel.self) private var model
+    let track: Track
+    /// The lane's place below the track row, from 1.
+    let index: Int
+    @State private var start: CGFloat?
+
+    var body: some View {
+        Rectangle().fill(Color.clear).frame(height: 6).contentShape(Rectangle())
+            .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { g in
+                    if start == nil { start = model.automationHeight(track) }
+                    // All lanes take the height: the edge of lane n moves n times as far, so it stays under the pointer.
+                    model.setAutomationHeight(track.id, (start ?? AppModel.automationRow) + g.translation.height / CGFloat(max(1, index)))
+                }
+                .onEnded { _ in start = nil })
+            .onTapGesture(count: 2) { model.automationHeights[track.id] = nil }
+            .hint("Drag to change the height of this track's automation lanes. Double-click resets it.")
     }
 }
 

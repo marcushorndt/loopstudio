@@ -486,14 +486,14 @@ struct DetailResizeHandle: View {
             // The device view has one height: the line is only a line.
             Rectangle().fill(Theme.line).frame(height: 1).frame(maxWidth: .infinity, minHeight: 7)
         } else {
-            // The grab area reaches 12 points up, over the bottom edge of the row above. That edge (the Master
-            // row in the arrangement) has its own height handle and draws a line too; without the overlap a drag
-            // on the line one sees resizes that row instead of the inspector.
+            // The grab area reaches 3 points up, over the bottom edge of the row above, so a drag on the line
+            // one sees resizes the inspector. It reached 12 points once and covered the bottom lane: the
+            // tempo lane's limit fields there took no clicks.
             Rectangle().fill(Theme.line).frame(height: 1)
-                .frame(maxWidth: .infinity, minHeight: 7)
-                .padding(.top, 12)
+                .frame(maxWidth: .infinity, minHeight: 5)
+                .padding(.top, 3)
                 .contentShape(Rectangle())
-                .padding(.top, -12)
+                .padding(.top, -3)
                 .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { g in

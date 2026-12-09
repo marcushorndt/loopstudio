@@ -156,6 +156,8 @@ struct AutomationEditor: View {
         .pointerStyle(pen ? .image(Image(systemName: "pencil"), hotSpot: .bottomLeading) : nil)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { g in
+                // The lane watchdog counts a click that no gesture answers as stuck lanes.
+                model.laneAnswered()
                 if pen { draw(at: g.location); return }
                 if dragging == nil && bending == nil && segment == nil && band == nil && box == nil { begin(at: g.startLocation) }
                 let dx = g.location.x - g.startLocation.x, dy = g.location.y - g.startLocation.y

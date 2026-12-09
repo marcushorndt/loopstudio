@@ -81,6 +81,7 @@ public final class MIDIClockReceiver: @unchecked Sendable {
     }
 
     public init() {
+        guard MIDIService.ready else { return }
         MIDIClientCreateWithBlock("LoopStudio Clock In" as CFString, &client) { [weak self] notification in
             let id = notification.pointee.messageID
             if id == .msgObjectAdded || id == .msgSetupChanged { self?.reconnect() }
@@ -91,6 +92,7 @@ public final class MIDIClockReceiver: @unchecked Sendable {
     }
 
     deinit {
+        guard client != 0 else { return }
         if source != 0 { MIDIPortDisconnectSource(port, source) }
         MIDIPortDispose(port)
         MIDIClientDispose(client)
@@ -110,6 +112,7 @@ public final class MIDIClockReceiver: @unchecked Sendable {
     public var bpm: Double? { lock.lock(); defer { lock.unlock() }; return follower.bpm }
 
     private func reconnect() {
+        guard client != 0 else { return }
         lock.lock()
         let uid = sourceUID
         let old = source

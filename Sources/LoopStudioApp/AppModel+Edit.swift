@@ -511,7 +511,7 @@ extension AppModel {
         appliedDirectPorts = Set(ports.keys)
         do {
             try engine.setOutput(uid: outputUID, left: outputLeft, right: outputLeft + 1, bufferFrames: bufferFrames > 0 ? bufferFrames : nil,
-                                 ports: ports)
+                                 ports: ports, click: clickLeft >= 0 && clickLeft != outputLeft ? (clickLeft, clickLeft + 1) : nil)
         } catch {
             status = "Could not use that output (\(error)). Using the default."
             outputUID = nil; outputLeft = 0

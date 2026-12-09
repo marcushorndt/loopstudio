@@ -56,6 +56,8 @@ public final class LiveEngine: @unchecked Sendable {
         var tailPhase = 0
         var beatFrames: Int64 = 24_000
         var beatsPerBar = 4
+        /// The click's own level, as a factor. It never passes the master fader or the meters.
+        var gain: Float = 1
     }
     private var click = Click()
     /// Where the master and the direct ports go among the output channels.
@@ -63,6 +65,9 @@ public final class LiveEngine: @unchecked Sendable {
         var multi = false
         var masterLeft = 0, masterRight = 1
         var ports: [PortID: (Int, Int)] = [:]
+        /// The click's own pair, like Live's Cue out: the headphones hear it, the speakers and the mics do not.
+        /// nil: the click plays on the master pair.
+        var click: (Int, Int)?
     }
     private var routes = Routes()
     /// Channels of the source node: 2, or every channel of the card when direct ports are in use.
@@ -226,7 +231,7 @@ public final class LiveEngine: @unchecked Sendable {
     /// channels, the engine renders every channel itself; otherwise the ports play on the master pair.
     /// `uid` nil means the system default. The engine restarts if it was running.
     public func setOutput(uid: String?, left: Int = 0, right: Int = 1, bufferFrames: Int? = nil,
-                          ports: [PortID: (Int, Int)] = [:]) throws {
+                          ports: [PortID: (Int, Int)] = [:], click: (Int, Int)? = nil) throws {
         let wasRunning = engine.isRunning
         engine.stop()
         defer {
@@ -251,12 +256,14 @@ public final class LiveEngine: @unchecked Sendable {
         guard status == noErr else { throw OutputError.status(status) }
 
         let channels = HAL.channelCount(device, scope: kAudioObjectPropertyScopeOutput)
-        let multi = !ports.isEmpty && channels > 2
+        // A click pair of its own needs the card's channels as much as a direct port does.
+        let ownClick = click.map { $0 != (left, right) && $0.0 < channels && $0.1 < channels } ?? false
+        let multi = (!ports.isEmpty || ownClick) && channels > 2
         if multi != (graphChannels > 2) || (multi && channels != graphChannels) {
             if let node = sourceNode { engine.detach(node); sourceNode = nil }
             graphChannels = multi ? channels : 2
         }
-        setRoutes(channels: multi ? channels : 2, left: left, right: right, ports: ports)
+        setRoutes(channels: multi ? channels : 2, left: left, right: right, ports: ports, click: ownClick ? click : nil)
         defer { refreshOutputLatency() }
         if multi {
             // Channel n of the engine is channel n of the card.
@@ -280,10 +287,11 @@ public final class LiveEngine: @unchecked Sendable {
 
     /// Where the master and the ports go when the engine renders `channels` channels. More than two
     /// channels turns direct outputs on; with two, the ports play on the master pair.
-    func setRoutes(channels: Int, left: Int, right: Int, ports: [PortID: (Int, Int)]) {
+    func setRoutes(channels: Int, left: Int, right: Int, ports: [PortID: (Int, Int)], click: (Int, Int)? = nil) {
         let multi = channels > 2
         let routes = Routes(multi: multi, masterLeft: multi ? min(left, channels - 1) : 0, masterRight: multi ? min(right, channels - 1) : 1,
-                            ports: multi ? ports.filter { $0.value.0 < channels && $0.value.1 < channels } : [:])
+                            ports: multi ? ports.filter { $0.value.0 < channels && $0.value.1 < channels } : [:],
+                            click: multi ? click.flatMap { $0.0 < channels && $0.1 < channels ? $0 : nil } : nil)
         let old: Routes = locked { let old = self.routes; self.routes = routes; return old }
         retire(old.ports)
     }
@@ -358,6 +366,12 @@ public final class LiveEngine: @unchecked Sendable {
     /// Sets the click. `beatFrames` is the length of one beat in frames at the current tempo.
     public func setMetronome(enabled: Bool, beatFrames: Int64, beatsPerBar: Int) {
         locked { click.enabled = enabled; click.beatFrames = max(1, beatFrames); click.beatsPerBar = max(1, beatsPerBar) }
+    }
+
+    /// The click's level in dB (0 is the default level; -60 or less is silent).
+    public func setClickVolume(db: Double) {
+        let gain: Float = db <= -60 ? 0 : Float(pow(10, db / 20))
+        locked { click.gain = gain }
     }
 
     /// The beats of the song, in frames, with the bar accents. The old arrays are freed here, not on the audio thread.
@@ -630,6 +644,11 @@ public final class LiveEngine: @unchecked Sendable {
         let masterR = routes.multi && routes.masterRight < buffers.count ? routes.masterRight : 1
         guard let left = buffers[masterL].mData?.assumingMemoryBound(to: Float.self),
               let right = buffers[masterR].mData?.assumingMemoryBound(to: Float.self) else { return }
+        // The click after the meters and the master, on its own pair when it has one.
+        var clickLeft = left, clickRight = right
+        if routes.multi, let pair = routes.click, pair.0 < buffers.count, pair.1 < buffers.count,
+           let l = buffers[pair.0].mData?.assumingMemoryBound(to: Float.self),
+           let r = buffers[pair.1].mData?.assumingMemoryBound(to: Float.self) { clickLeft = l; clickRight = r }
         /// Adds the direct ports of the last block to their channels. Without a route they play on the master pair.
         func addPorts(_ renderer: Renderer, offset: Int, frames n: Int) {
             guard renderer.portCount > 0 else { return }
@@ -688,7 +707,7 @@ public final class LiveEngine: @unchecked Sendable {
             renderer.process(startFrame: position, frames: n, transport: false, loop: loop, outLeft: left + done, outRight: right + done)
             addPorts(renderer, offset: done, frames: n)
             if countInRemaining > 0 {
-                if countInClick { Self.addClick(left + done, right + done, n, clock: countInDone, click, sampleRate) }
+                if countInClick { Self.addClick(clickLeft + done, clickRight + done, n, clock: countInDone, click, sampleRate) }
                 countInDone += Int64(n)
                 countInRemaining -= Int64(n)
                 if countInRemaining <= 0 {
@@ -711,8 +730,8 @@ public final class LiveEngine: @unchecked Sendable {
             renderer.process(startFrame: position, sessionFrame: sessionPosition, frames: n, loop: loop, outLeft: left + done, outRight: right + done)
             addPorts(renderer, offset: done, frames: n)
             if click.enabled {
-                if click.frames.isEmpty { Self.addClick(left + done, right + done, n, clock: position, click, sampleRate) }
-                else { Self.addGridClick(left + done, right + done, n, clock: position, click, sampleRate) }
+                if click.frames.isEmpty { Self.addClick(clickLeft + done, clickRight + done, n, clock: position, click, sampleRate) }
+                else { Self.addGridClick(clickLeft + done, clickRight + done, n, clock: position, click, sampleRate) }
             }
             position += Int64(n)
             sessionPosition += Int64(n)
@@ -765,7 +784,7 @@ public final class LiveEngine: @unchecked Sendable {
             }
             guard offset < length else { continue }
             let phase = 2 * Double.pi * (accent ? 1_500 : 1_000) * Double(offset) / sampleRate
-            let v = Float(sin(phase) * exp(-Double(offset) / (sampleRate * 0.008)) * 0.4)
+            let v = Float(sin(phase) * exp(-Double(offset) / (sampleRate * 0.008)) * 0.4) * c.gain
             left[i] += v
             right[i] += v
         }
@@ -780,7 +799,7 @@ public final class LiveEngine: @unchecked Sendable {
             guard offset < length else { continue }
             let accent = (t / c.beatFrames) % Int64(c.beatsPerBar) == 0
             let phase = 2 * Double.pi * (accent ? 1_500 : 1_000) * Double(offset) / sampleRate
-            let v = Float(sin(phase) * exp(-Double(offset) / (sampleRate * 0.008)) * 0.4)
+            let v = Float(sin(phase) * exp(-Double(offset) / (sampleRate * 0.008)) * 0.4) * c.gain
             left[i] += v
             right[i] += v
         }

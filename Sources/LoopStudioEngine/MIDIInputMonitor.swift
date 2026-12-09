@@ -19,6 +19,7 @@ public final class MIDIInputMonitor: @unchecked Sendable {
     public private(set) var sourceCount = 0
 
     public init() {
+        guard MIDIService.ready else { return }
         MIDIClientCreateWithBlock("LoopStudio" as CFString, &client) { [weak self] notification in
             let id = notification.pointee.messageID
             if id == .msgObjectAdded || id == .msgObjectRemoved || id == .msgSetupChanged { self?.connectAll() }
@@ -30,6 +31,7 @@ public final class MIDIInputMonitor: @unchecked Sendable {
     }
 
     deinit {
+        guard client != 0 else { return }
         MIDIPortDispose(port)
         MIDIClientDispose(client)
     }

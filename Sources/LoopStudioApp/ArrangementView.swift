@@ -1611,7 +1611,9 @@ private struct LimitField: View {
         // A drag that moved is a marquee or a clip drag below their start distance: it answers nothing.
         guard hypot(p.x - d.at.x, p.y - d.at.y) < 2 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak model] in
-            guard let model, model.viewMode == .arrangement, model.laneHeartbeat < d.time else { return }
+            // Not while the next press runs: a rebuild then took that click too (the playhead did not move).
+            guard let model, model.viewMode == .arrangement, model.laneHeartbeat < d.time,
+                  NSEvent.pressedMouseButtons == 0 else { return }
             model.resetLanes()
         }
     }

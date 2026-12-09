@@ -39,6 +39,24 @@ struct AudioSettingsView: View {
                         .font(.caption).foregroundStyle(Theme.dim)
                 }
             }
+            Section("Metronome") {
+                HStack {
+                    Text("Click volume")
+                    Slider(value: Binding(get: { max(-40, model.clickVolumeDb) }, set: { model.clickVolumeDb = $0 <= -39.75 ? -60 : ($0 * 2).rounded() / 2 }), in: -40...6)
+                    Text(model.clickVolumeDb <= -40 ? "off" : String(format: "%+.1f dB", model.clickVolumeDb))
+                        .font(.system(size: 11, design: .monospaced)).frame(width: 64, alignment: .trailing)
+                }
+                if let device = current, device.outputs.count > 2 {
+                    Picker("Click out", selection: Binding(get: { model.clickLeft }, set: { model.clickLeft = $0; model.applyAudioSettings() })) {
+                        Text("With the master").tag(-1)
+                        ForEach(Array(stride(from: 0, to: device.outputs.count - 1, by: 2)), id: \.self) { i in
+                            Text("\(device.outputs[i].name) + \(device.outputs[i + 1].name)").tag(i)
+                        }
+                    }
+                }
+                Text("The click never reaches a track, the master or a meter. A mic in the room still hears it from the speakers: choose your headphone pair as Click out, so only the headphones play it, like Live's Cue out.")
+                    .font(.caption).foregroundStyle(Theme.dim)
+            }
             Section("Direct outputs") {
                 let ports = model.assignablePorts
                 if let device = current, device.outputs.count > 2 {

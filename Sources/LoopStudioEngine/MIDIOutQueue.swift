@@ -18,6 +18,7 @@ public struct MIDIOutTarget: Sendable, Equatable {
 
     /// Finds the destination by its unique ID; `nil` when it is not online.
     public static func resolve(uniqueID: Int32, channel: UInt8?, latencyFrames: Int64 = 0) -> MIDIOutTarget? {
+        guard MIDIService.ready else { return nil }
         var object = MIDIObjectRef(), type = MIDIObjectType.other
         guard MIDIObjectFindByUniqueID(uniqueID, &object, &type) == noErr,
               type == .destination || type == .externalDestination, object != 0 else { return nil }
@@ -76,7 +77,7 @@ public final class MIDIOutQueue: @unchecked Sendable {
         entries = .allocate(capacity: self.capacity)
         entries.initialize(repeating: Entry(endpoint: 0, frame: 0, status: 0, data1: 0, data2: 0), count: self.capacity)
         var client = MIDIClientRef(), port = MIDIPortRef()
-        if send == nil {
+        if send == nil, MIDIService.ready {
             MIDIClientCreateWithBlock("LoopStudio MIDI Out" as CFString, &client) { _ in }
             MIDIOutputPortCreate(client, "Notes" as CFString, &port)
         }
@@ -87,7 +88,7 @@ public final class MIDIOutQueue: @unchecked Sendable {
             var list = MIDIPacketList()
             let packet = MIDIPacketListInit(&list)
             _ = MIDIPacketListAdd(&list, MemoryLayout<MIDIPacketList>.size, packet, time, bytes.count, bytes.baseAddress!)
-            MIDISend(outPort, endpoint, &list)
+            if outPort != 0 { MIDISend(outPort, endpoint, &list) }
         }
         let thread = Thread { [weak self] in self?.run() }
         thread.name = "app.loopstudio.midi-out"

@@ -136,11 +136,13 @@ public enum AudioDeviceCatalog {
 
 public enum MIDIEndpointCatalog {
     public static func sources() -> [MIDIEndpointInfo] {
-        (0..<MIDIGetNumberOfSources()).compactMap { info(MIDIGetSource($0)) }
+        guard MIDIService.ready else { return [] }
+        return (0..<MIDIGetNumberOfSources()).compactMap { info(MIDIGetSource($0)) }
     }
 
     public static func destinations() -> [MIDIEndpointInfo] {
-        (0..<MIDIGetNumberOfDestinations()).compactMap { info(MIDIGetDestination($0)) }
+        guard MIDIService.ready else { return [] }
+        return (0..<MIDIGetNumberOfDestinations()).compactMap { info(MIDIGetDestination($0)) }
     }
 
     private static func info(_ endpoint: MIDIEndpointRef) -> MIDIEndpointInfo? {
@@ -179,6 +181,7 @@ public final class DeviceChangeMonitor: @unchecked Sendable {
                 audioListeners.append((address, block))
             }
         }
+        guard MIDIService.ready else { return }
         MIDIClientCreateWithBlock("loopstudio" as CFString, &midiClient) { notification in
             switch notification.pointee.messageID {
             case .msgSetupChanged, .msgObjectAdded, .msgObjectRemoved, .msgPropertyChanged: onChange()

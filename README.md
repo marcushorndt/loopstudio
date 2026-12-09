@@ -81,7 +81,8 @@ and is cached; the last render plays while a new one is made. A dropped file fin
 its name, its loop length or its beats, and then follows the project tempo: a loop in Beats, a
 song in Complex. `docs/warp.md` describes the design. Tempo ramps bend time. A sample editor with a loop bar, a start marker and
 zoom. Recording from a sound card input with latency compensation, from another track, or the
-master (resampling); takes that start and end on the bar; a count-in; a metronome. A take that
+master (resampling); takes that start and end on the bar; a count-in; a metronome with its own volume and, like
+Live's Cue out, its own output pair for the headphones (Settings, Metronome). A take that
 records into the arrangement shows at once as a red clip that grows with the playhead and draws
 the incoming sound or notes.
 

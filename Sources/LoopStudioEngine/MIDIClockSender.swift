@@ -26,12 +26,14 @@ public final class MIDIClockSender: @unchecked Sendable {
     public init(nowFrame: @escaping @Sendable () -> Int64, hostTime: @escaping @Sendable (Int64) -> UInt64) {
         self.nowFrame = nowFrame
         self.hostTime = hostTime
+        guard MIDIService.ready else { return }
         MIDIClientCreateWithBlock("LoopStudio Clock" as CFString, &client) { _ in }
         MIDIOutputPortCreate(client, "Clock" as CFString, &port)
     }
 
     deinit {
         timer?.cancel()
+        guard client != 0 else { return }
         MIDIPortDispose(port)
         MIDIClientDispose(client)
     }
@@ -39,7 +41,7 @@ public final class MIDIClockSender: @unchecked Sendable {
     /// The destination by its unique ID; `nil` turns the clock off.
     public func setDestination(uniqueID: Int32?) {
         var endpoint: MIDIEndpointRef = 0
-        if let uid = uniqueID {
+        if let uid = uniqueID, client != 0 {
             var object = MIDIObjectRef(), type = MIDIObjectType.other
             if MIDIObjectFindByUniqueID(uid, &object, &type) == noErr, type == .destination || type == .externalDestination {
                 endpoint = object

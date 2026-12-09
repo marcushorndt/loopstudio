@@ -210,8 +210,17 @@ struct TransportBar: View {
                 .hint("Arm recording (R). Space starts it.")
                 .midiLearnable(.record)
                 tile("metronome", on: model.metronomeOn, tint: Theme.accent) { model.toggleMetronome() }
-                    .hint("Metronome (K)")
+                    .hint("Metronome (K). Right-click: click volume and output.")
                     .midiLearnable(.metronome)
+                    .contextMenu {
+                        Picker("Click Volume", selection: Binding(get: { model.clickVolumeDb }, set: { model.clickVolumeDb = $0 })) {
+                            ForEach([6.0, 3, 0, -3, -6, -9, -12, -18, -24], id: \.self) { Text(String(format: "%+.0f dB", $0)).tag($0) }
+                            if ![6.0, 3, 0, -3, -6, -9, -12, -18, -24].contains(model.clickVolumeDb) {
+                                Text(String(format: "%+.1f dB", model.clickVolumeDb)).tag(model.clickVolumeDb)
+                            }
+                        }
+                        SettingsLink { Text("Click Output…") }
+                    }
                 tile("pencil", on: model.drawMode, tint: Theme.track(2)) { model.perform(.drawMode) }
                     .hint("Draw mode (B): the pen draws notes in a MIDI clip and steps on automation curves. Esc ends it.")
                 Button { model.toggleMIDILearn() } label: {

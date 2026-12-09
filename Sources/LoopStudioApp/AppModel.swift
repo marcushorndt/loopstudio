@@ -252,6 +252,16 @@ final class AppModel {
     var recordArmed = false
     var recording = false
     var metronomeOn = false
+    /// The click's own level in dB, per Mac. It does not pass the master fader or any meter.
+    var clickVolumeDb: Double = UserDefaults.standard.object(forKey: "clickVolumeDb") as? Double ?? 0 {
+        didSet { UserDefaults.standard.set(clickVolumeDb, forKey: "clickVolumeDb"); engine.setClickVolume(db: clickVolumeDb) }
+    }
+    /// The first channel (from 0) of the click's own output pair on this Mac, like Live's Cue out: put the
+    /// headphones there and the speakers, and the mics in front of them, never hear the click. -1: the click
+    /// plays with the master.
+    var clickLeft: Int = UserDefaults.standard.object(forKey: "clickLeft") as? Int ?? -1 {
+        didSet { UserDefaults.standard.set(clickLeft, forKey: "clickLeft") }
+    }
     /// Bars of click before recording starts. 0 means none.
     var countInBars: Int = UserDefaults.standard.object(forKey: "countInBars") as? Int ?? 1 {
         didSet { UserDefaults.standard.set(countInBars, forKey: "countInBars") }
@@ -1070,6 +1080,7 @@ final class AppModel {
         let quarter = (60.0 / max(20, project.tempoMap.bpm(at: here))) * sampleRate
         let beat = Int64(quarter * Double(meter.beatTicks) / Double(Tick.perQuarter))
         engine.setMetronome(enabled: metronomeOn, beatFrames: beat, beatsPerBar: meter.beats)
+        engine.setClickVolume(db: clickVolumeDb)
         midiClock.setTempo(bpm: project.tempoMap.bpm(at: here), sampleRate: sampleRate)
         guard metronomeOn else { engine.setClickGrid(frames: [], accents: []); return }
         let beats = project.clickBeats(upTo: max(planHorizon, here + Tick(barTicks * 300)))
@@ -1124,6 +1135,7 @@ final class AppModel {
     /// transport stands still. While it plays, the playhead runs on and the click sets the insert marker, where
     /// Space or Stop goes and the next play starts. The ruler moves the playhead at once.
     func seekFromClick(to tick: Tick) {
+        laneAnswered()
         trackClicks &+= 1
         guard !transportPlaying else { insertMarker = max(0, tick); return }
         seek(to: tick)
@@ -2361,8 +2373,25 @@ final class AppModel {
     /// the drawn length. It follows the start marker, the loop and the warp.
     func waveMap(_ a: AudioClip, _ asset: Asset, elapsed: Int64, length: Tick) -> (Double) -> Double {
         let g = waveGeometry(a, asset); let frames = Double(max(1, asset.frames))
-        let fileTicks = Tick.quarters(g.beat(atSource: frames)), session = isSessionClip(a.id)
+        let session = isSessionClip(a.id)
         let start = Double(elapsed), span = Double(length.rawValue)
+        if a.warpMode == .off, !session, asset.sampleRate > 0 {
+            // Unwarped on the timeline: the file plays in seconds through the tempo map, from the clip start,
+            // like the render plan places it. One song tempo for the whole clip drew the waveform away from
+            // the sound after a tempo change.
+            let map = project.tempoMap
+            let s0 = map.seconds(at: a.start), fileSeconds = frames / asset.sampleRate
+            let offsetSeconds = map.seconds(at: a.start + a.offset) - s0
+            let fileTicks = map.tick(atSeconds: s0 + fileSeconds) - a.start
+            return { f in
+                let el = Tick(Int64(start + f * span))
+                let seconds = a.loop
+                    ? map.seconds(at: a.start + a.playTick(after: el, session: false, fileTicks: fileTicks)) - s0
+                    : map.seconds(at: a.start + el) - s0 + offsetSeconds
+                return seconds / fileSeconds
+            }
+        }
+        let fileTicks = Tick.quarters(g.beat(atSource: frames))
         return { f in
             let t = a.playTick(after: Tick(Int64(start + f * span)), session: session, fileTicks: fileTicks)
             return g.source(atBeat: t.quarters) / frames

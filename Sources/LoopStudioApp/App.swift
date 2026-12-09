@@ -1,5 +1,6 @@
 import AppKit
 import LoopStudioCore
+import LoopStudioEngine
 import SwiftUI
 
 /// Opens a project that Finder hands over (a double-click on a .loopstudio package, or a drop on the Dock icon).
@@ -28,7 +29,20 @@ struct LoopStudioApp: App {
     @State private var assistant: AssistantModel
 
     init() {
+        // A stuck audio service froze the app here, in its first Core Audio call. Say so and let the user
+        // choose, instead of hanging without a window.
+        while !AudioService.answers() {
+            let alert = NSAlert()
+            alert.messageText = "The macOS audio service does not answer"
+            alert.informativeText = "LoopStudio needs it to start. This can happen after a sound card was unplugged. Plug it in again, or wait a moment, and try again. If it stays stuck, restart the Mac."
+            alert.addButton(withTitle: "Try Again")
+            alert.addButton(withTitle: "Quit")
+            if alert.runModal() != .alertFirstButtonReturn { exit(0) }
+        }
         let model = AppModel()
+        if !MIDIService.ready {
+            model.status = "MIDI is off: the macOS MIDI service does not answer. Restart the Mac to get MIDI back."
+        }
         _model = State(initialValue: model)
         _assistant = State(initialValue: AssistantModel(app: model))
         // Started from the shell or a bare bundle, the app needs this to get a menu bar and focus.

@@ -394,3 +394,11 @@ Audio racks sum their chains after each chain's volume, pan and selector-zone ga
 1. **Name:** `loopstudio`. The bundle id is still open.
 2. **Minimum macOS:** 26 (Swift tools 6.2 in `Package.swift`).
 3. **Distribution:** may open up later. Until then: no sandbox-hostile choices (user-chosen folders only through bookmarks, no private APIs). **License (2026-10-29):** Ableton Link is used under the GPL v2 or later, so the app is GPL when it is distributed; Ableton's proprietary license stays an option for a closed build. The VST3 SDK (GPL v3 or Steinberg's agreement) is not used; AU hosting covers nearly every plugin on macOS.
+
+## Stuck system services
+
+Unplugging a sound card at the wrong moment can leave the macOS MIDI service (MIDIServer) or the audio
+service (coreaudiod) stuck in a driver. Every call into them then waits forever. `MIDIService.ready` asks
+the MIDI service once, at most 2 s; without an answer the app runs without MIDI and says so in the status
+line. `AudioService.answers` asks the audio service at launch, at most 3 s; without an answer the app shows
+a dialog (Try Again, Quit) instead of freezing. Only a restart of the Mac frees a stuck service.

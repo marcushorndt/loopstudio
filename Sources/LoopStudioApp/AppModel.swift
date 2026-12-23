@@ -1068,6 +1068,8 @@ final class AppModel {
         if recordingAudio {
             finishAudioRecording(now: now, prefix: midiText)
         } else {
+            // A stop while the audio input still opens: the take never began, so drop what it prepared.
+            discardPendingAudioStart()
             status = midiText ?? "Nothing recorded"
         }
         recordSlots = [:]

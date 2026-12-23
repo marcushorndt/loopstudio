@@ -55,6 +55,8 @@ extension AppModel {
     /// track's sound ("Audio From" a track, or the master) record it from the renderer, in the same take.
     func startAudioRecording() async {
         guard !recordAudioTracks.isEmpty else { return }
+        // Stop can land while the microphone question is open; this take must not start after it.
+        let serial = takeSerial
         // "Audio From" another track: its sound after the fader, with no sound card involved. "No Input" with
         // tracks sent to it ("Audio To"): their sum at its input. Tracks with the same source share one file.
         // A track with no input and nothing sent to it has nothing to record.
@@ -107,7 +109,9 @@ extension AppModel {
             beginRecording(status: "Recording \(names.joined(separator: ", "))" + skippedNote)
             return
         }
-        guard await microphoneAllowed() else {
+        let allowed = await microphoneAllowed()
+        guard recording, takeSerial == serial else { return }
+        guard allowed else {
             audioStartFailed("Microphone access is off. Turn it on in System Settings > Privacy & Security > Microphone.")
             return
         }
@@ -129,6 +133,18 @@ extension AppModel {
             return
         }
         beginRecording(status: "Recording audio")
+    }
+
+    /// Drops what a take prepared before its audio input opened (the renderer capture and its files). A stop
+    /// during that wait calls it at once, so a take that begins next does not inherit the capture.
+    func discardPendingAudioStart() {
+        if !resamples.isEmpty {
+            engine.stopCapture()
+            if let folder = resamples.first?.writer.url.deletingLastPathComponent() { try? FileManager.default.removeItem(at: folder) }
+            resamples = []
+        }
+        recordLaneTracks = []
+        recordAudioTracks = []
     }
 
     /// The sound card channels a track records: its own choice, else the channels of the audio settings.
